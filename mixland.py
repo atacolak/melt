@@ -1,0 +1,263 @@
+from functools import lru_cache
+from scipy import fft as sp_fft
+import numpy as np, scipy.signal as ss, soundfile as sf, json
+from scipy.ndimage import gaussian_filter1d as sm
+from pathlib import Path
+import sys,hashlib
+def track_notes(hz,mask,cuts,ps,c):
+ # Work on the 80 Hz oscillator control only. Neither phonemes nor the
+ # voicing/envelope clock may be shifted, gated or resampled here.
+ if c['oscRatio']==100 and not any(c[k] for k in ('oscMin','oscMax','oscEarly','oscLate','oscHold')):return hz
+ frames=np.arange(len(hz))
+ tone=np.log2(hz.astype(float))+np.log2(c['oscRatio']/100)
+ offsets=[];centers=[]
+ for idx,(start,end) in enumerate(zip(cuts,cuts[1:])):
+  if not mask[start:end].any():continue
+  ident=f"{c['oscSeed']}|{idx}|{ps}".encode()
+  bits=hashlib.blake2s(ident,digest_size=12).digest()
+  gate,step,delay=[int.from_bytes(bits[k:k+4],'little')/2**32 for k in (0,4,8)]
+  shift=0.
+  if gate<c['oscChance']/100:
+   tone[start:end]+=(c['oscMin']+(c['oscMax']-c['oscMin'])*step)/12
+   shift=(c['oscEarly']+(c['oscLate']-c['oscEarly'])*delay)*.08
+  centers.append((start+end-1)*.5);offsets.append(shift)
+ if any(offsets):
+  # A constant offset is exact. A variable offset is interpolated between
+  # local centres. Limit the slew so time cannot run backwards on short words.
+  lag=np.interp(frames,centers,offsets)
+  for i in range(1,len(lag)):
+   lag[i]=max(lag[i-1]-.9,min(lag[i-1]+.9,lag[i]))
+  tone=np.interp(frames-lag,frames[mask],tone[mask])
+ if c['oscHold']:
+  # Sample and hold resets after unvoiced gaps. It never mutes a word.
+  length=max(1,round(c['oscHold']*.08))
+  start=np.maximum.accumulate(np.where(mask,0,frames+1))
+  ids=frames[mask]
+  tone[ids]=tone[ids-(ids-start[mask])%length]
+ return np.exp2(tone)
+# Identical centred Hann STFT for all carriers. Keep samples contiguous
+# along the FFT axis. Each of the eight overlap groups has disjoint rows.
+window=ss.windows.hann(960,sym=False).astype(np.float32)
+def analysis(x):
+ a=np.asarray(x,dtype=np.float32)
+ padded=np.pad(a,(480,480+(-len(a))%120))
+ rows=np.lib.stride_tricks.sliding_window_view(padded,960)[::120]
+ bins=sp_fft.rfft(rows*window)
+ bins/=480
+ return bins.T
+
+def inverse(z):
+ frames=sp_fft.irfft(z.T)*480
+ frames*=window
+ n=(len(frames)-1)*120
+ out=np.zeros(n+960,frames.dtype)
+ weights=np.zeros(n+960,frames.dtype)
+ for k in range(8):
+  rows=frames[k::8]
+  if not len(rows):continue
+  dest=slice(k*120,k*120+rows.size)
+  out[dest].reshape(-1,960)[:]+=rows
+  weights[dest].reshape(-1,960)[:]+=window**2
+ return out[480:-480]/weights[480:-480]
+
+@lru_cache(12)
+def cycle(partials):
+ phase=np.linspace(0,2*np.pi,32769)
+ return sum(np.sin(h*phase+.32*h**1.4) for h in range(1,partials+1))
+
+def harmonic_source(phase,hz,partials):
+ # The common, fully in-band stack is periodic. Interpolate a cached
+ # cycle at full-precision phase. Retain the per-harmonic cutoff at high F0.
+ if np.max(hz)*partials<=9300:
+  tab=cycle(partials)
+  p=phase*(32768/(2*np.pi))
+  j=np.floor(p).astype(np.int64)
+  a=p-j;j&=32767
+  return tab[j]+a*(tab[j+1]-tab[j])
+ out=np.zeros_like(phase)
+ highest=np.max(hz)
+ for h in range(1,partials+1):
+  partial=np.sin(h*phase+.32*h**1.4)
+  if highest*h>9300:partial*=np.clip((10500-hz*h)/1200,0,1)
+  out+=partial
+ return out
+
+def render_releases(x,y,X,E,mask,pitch,phi,trace,c):
+ # F0 marks periodic excitation, not the full acoustic extent of speech.
+ # Substitute for the dry fallback whenever the pitch detector drops out during speech.
+ # Local STFT slices share the main transform's 40 ms window / 5 ms hop.
+ if trace is not None:trace['release']=[]
+ # Never use punctuation or spelling to decide whether sound is over.
+ # Include short breaks between two voiced regions, wherever they occur.
+ gaps=np.flatnonzero(np.diff(np.r_[0,~mask,0].astype(int))).reshape(-1,2)
+ if not gaps.size:return
+ scale=max(np.std(x),1.e-6)
+ partials=c['partials'] if c else 52
+ tone=(1-c['breath']*.01)*(1-c['noise']*.01) if c else 1.
+ rng=np.random.default_rng(1097+(c['seed'] if c else 0))
+ freq=np.arange(len(X),dtype=np.float32)[:,None]*25
+ fft=analysis
+ envelope=lambda z:np.sqrt(sm(abs(z)**2,3.6,axis=0)+1e-12)
+ norm=lambda z:np.sqrt(np.sum(abs(z)**2,axis=0)+1e-14)
+ for lo,hi in gaps:
+  # Match the smoothed voicing crossfade, including its fade-in before
+  # the first unpitched frame. Neighbouring gaps may share that fade.
+  frames=np.arange(max(0,lo-5),min(len(mask),hi+5))
+  weight=sm(((frames>=lo)&(frames<hi)).astype(float),.95)
+  a=max(0,int(lo*2.5)-14)
+  b=min(X.shape[1],int(np.ceil(hi*2.5))+15)
+  ix=slice(a*120,(b-1)*120)
+  t=np.arange(ix.start,ix.stop)
+  w=np.interp(t,frames*300,weight)
+  spec=X[:,a:b]
+  energy=norm(spec)
+  # Relative energy controls the plot and the hold reset only.
+  # It never gates audio. Local energy follows the source to zero.
+  activity=np.clip((energy/scale-.014)/.025,0,1)
+  activity=activity**2*(3-2*activity)
+  # Use the first upcoming tone on attacks. With no reliable pitch
+  # at all, the configured centre supplies a carrier for low bands.
+  hz=pitch[max(lo-1,0)]
+  phase=phi[lo*300]+(t-lo*300)*hz*2*np.pi/24000
+  harmonic=fft(harmonic_source(phase,hz,partials))
+  noise=fft(rng.normal(size=len(t))*(1+.48*tone*np.cos(phase)))
+  # Vowel tails keep the last note. A fricative dominated by treble
+  # instead uses spectrally shaped noise, with no new pitched component.
+  low=(norm(spec[:44])/energy)**2
+  periodic=tone*np.clip((low-.055)/.45,0,1)
+  # Do not hold the prior vowel over a real pause into a new attack.
+  quiet=ss.convolve((activity<.04).astype(int),np.ones(12,dtype=int),mode='same',method='direct')
+  pauses=np.flatnonzero((quiet>=12)&(np.arange(len(quiet))+a>lo*2.5+5))
+  if lo and pauses.size:periodic[pauses[0]:]=0.
+  ceiling=min(3000,partials*hz)
+  power=periodic*np.clip((ceiling+150-freq)/300,0,1)
+  Z=harmonic/envelope(harmonic)*np.sqrt(power)+noise/envelope(noise)*np.sqrt(1-power)
+  Z*=E[:,a:b]
+  Z*=np.minimum(2,energy/norm(Z))
+  residual=inverse(Z)
+  # Preserve short releases (e.g. a final stop) that otherwise spread
+  # across the 40 ms analysis window. Measure power on 5 ms hops.
+  n=min(len(residual),len(x[ix]))
+  def power_curve(data):
+   samples=data[:n//120*120].reshape(-1,120)
+   return sm(np.mean(samples**2,axis=1),1.2)
+  reference=power_curve(x[ix])
+  measured=power_curve(residual)
+  gain=np.sqrt(reference/(measured+1e-20))
+  residual[:n]*=np.interp(np.arange(n),np.arange(len(gain))*120+60,np.minimum(1.65,gain))
+  y[ix]+=w[:n]*residual[:n]
+  if trace is not None:
+   centres=(np.arange(lo,hi)+.5)*2.5-a
+   active=np.interp(centres,np.arange(b-a),activity)>.35
+   pitched=np.interp(centres,np.arange(b-a),periodic)>.4
+   for channel,note in [(active&pitched,round(float(hz),1)),(active&~pitched,0)]:
+    for l,r in np.flatnonzero(np.diff(np.r_[0,channel,0].astype(int))).reshape(-1,2):
+     trace['release'].append([int(lo+l),int(lo+r),note])
+
+ if trace is not None:trace['release'].sort()
+
+def render_audio(x,d,f,ps,words,key,c=None,trace=None):
+ x=x.astype(float,copy=False)
+ assert len(d)==len(ps)+2
+ if c and c.get('limitPitch') and trace is not None and 'preLimit' in trace:
+  f=np.asarray(trace['preLimit'],dtype=f.dtype)
+ t=np.arange(len(x))/24000;u=np.arange(len(f))/80;mask=f>55
+ v=np.interp(t,u,sm(mask.astype(float),.95))
+ root=120 if key.startswith('onyx') else 165
+ pull=.17
+ if c:
+  root=c['root'];pull=c['pull']/100
+ # Reliability selects a pitch reference, never a dry audio path.
+ pitch=sm(np.interp(u,u[mask],np.log2(f[mask])),1.55) if mask.any() else np.full(len(f),np.log2(root))
+ if c and c['autoOsc'] and mask.any():
+  # A register belongs to this passage's delivered F0. Follow the actual
+  # synthesis groups, splitting long phrase groups at word boundaries.
+  bounds={0,len(f)}
+  bounds.update(int(i*2) for i,ch in zip(np.cumsum(d),'_'+ps+'_') if ch in ' .,!?:;')
+  for a,b,_ in trace['groups']:bounds.update((a,b))
+  cuts=sorted(bounds)
+  anchors=pitch.copy()
+  for a,b in zip(cuts,cuts[1:]):
+   part=f[a:b][mask[a:b]]
+   if len(part):anchors[a:b]=np.median(np.log2(part))
+  # Do not sweep across a stop or introduce a discontinuity in phase.
+  anchors=np.interp(u,u[mask],anchors[mask])
+  pitch=2**((1-pull)*pitch+pull*anchors)
+  pitch=track_notes(pitch,mask,cuts,ps,c)
+ else:pitch=2**((1-pull)*pitch+pull*np.log2(root))
+ rng=np.random.default_rng(c['seed'] if c else 32)
+ if c:
+  # Independent cycle-scale pitch fluctuations and turbulent excitation.
+  pitch*=np.exp2(rng.normal(0,c['jitter']*.0018,len(pitch)))
+  if c['autoOsc']:
+   trace['oscLimited']=int(np.count_nonzero(mask&((pitch<c['oscLow'])|(pitch>c['oscHigh']))))
+   pitch=np.clip(pitch,c['oscLow'],c['oscHigh'])
+  if c.get('limitPitch'):pitch=np.minimum(pitch,c['pitchCeiling'])
+  trace['osc']=np.where(mask,pitch,0).round(1).tolist()
+ freqs=np.interp(t,u,pitch)
+ phi=np.cumsum(freqs/24000)*np.pi*2
+ wave=harmonic_source(phi,freqs,c['partials'] if c else 52)
+ if c and c['noise']:
+  a=c['noise']*.01
+  wave=wave*(1-a)+a*rng.normal(size=len(wave))*wave.std()
+ fft=analysis
+ X=fft(x);H=fft(wave)
+ env=lambda a:np.sqrt(sm(abs(a)**2,3.6,axis=0)+1e-12)
+ freq=np.arange(len(X),dtype=np.float32)[:,None]*25
+ E=env(X)
+ if c:
+  if c['mode']==6:
+   e=trace['event'];start=max(0,int(e['start']/5));end=max(start+1,int(e['end']/5))
+   if start<E.shape[1]:
+    # Hold the filter shape, retain the syllable energy.
+    ref=E[:,start:start+1]
+    amp=np.linalg.norm(E,axis=0)/max(1e-8,np.linalg.norm(ref))
+    w=np.clip((end+max(1,c['recover']/5)-np.arange(E.shape[1]))/max(1,c['recover']/5),0,1)*c['amount']*.01
+    w[:start]=0;E=E*(1-w)+ref*amp*w
+  E=E*c['env']*.01+(1-c['env']*.01)*np.sqrt(np.mean(E**2,axis=0))
+  E*=np.power(10,np.clip(np.log2(np.maximum(np.arange(len(E))*25,100)/1000)*c['tilt'],-18,18)[:,None]/20)
+ Y=H*np.minimum(1,E/env(H))
+ g=np.clip((6500-freq)/2700,0,1)*(.98-.22*np.exp(-((freq-1800)/1000)**2))
+ if c:g=1-(1-g)*c["bypass"]*.01
+ y=inverse(Y*g+X*(1-g))[:len(x)]
+ # Crossfade two synthesized signals. Only the downstream mix control
+ # selects the complete unprocessed channel.
+ y=v*y
+ render_releases(x,y,X,E,mask,pitch,phi,trace,c)
+ if c and c['breath']:
+  # Shape aperiodic excitation independently of the harmonic source.
+  # Smooth the spectral envelope to remove pitch combs. Keep unvoiced consonants.
+  strength=c['breath']*.01
+  target=env(X);smooth=sm(target,5.5,axis=0)
+  air=fft(rng.normal(size=len(x)))
+  high=(freq/(freq+420))**1.65
+  aspirated=air*high*smooth/np.maximum(env(air),1e-6)
+  norm=lambda z:np.sqrt(np.sum(abs(z)**2,axis=0)+1e-12)
+  aspirated*=np.minimum(4.,norm(X)/norm(aspirated))
+  whisper=inverse(aspirated)[:len(x)]
+  weight=np.clip(strength,0.,1.)
+  y=y*np.sqrt(1-weight)+whisper*np.sqrt(weight)
+ arr=np.column_stack([x,y])
+ if c and c['mode']==7:
+  # Loop a waveform in place. No extra samples and no loss of alignment.
+  e=trace['event'];a=max(0,e['start']*24);b=min(len(x),e['end']*24)
+  indices=np.arange(max(0,b-a))
+  if len(indices)>0:
+   length=max(1,min(c['lag']*24,len(indices)//max(1,c['repeat'])))
+   k=indices%length
+   w=(np.minimum(1,np.minimum(k,length-k)/65)*c['amount']*.01)[:,None]
+   arr[a:b]=arr[a:b]*(1-w)+arr[a+k]*w
+ arr*=.094/np.maximum(arr.std(0),1e-6);arr=.98*np.tanh(arr)
+
+ # Voicing ends before speech does. Keep the decoder's full token clock,
+ # including consonants and releases after the final voiced frame.
+ b=np.maximum(0,(np.cumsum(d)-3)*25);out=[];i=0
+ for word,ph in words:
+  i=ps.index(ph,i);start=i;phones=[];label=''
+  for c in ph:
+   label+=dict(I='aɪ',O='oʊ',A='eɪ',T='ɾ',W='aʊ',Y='ɔɪ').get(c,c);i+=1
+   if c not in 'ˈˌ':
+    phones.append([label,int(b[start]),int(b[i])]);start=i;label=''
+  if ph in '.,:;?!' and out:out[-1][0]+=word
+  else:out.append([word,phones])
+ return arr,out

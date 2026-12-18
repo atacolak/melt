@@ -1,0 +1,310 @@
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+import re,hashlib,tempfile
+import wave,io,subprocess,json,threading,os,struct,select,time
+from pathlib import Path
+import shlex,sys
+from urllib.parse import urlsplit
+guard=threading.Lock()
+ROOT=Path(__file__).resolve().parent
+DATA=Path(os.environ.get('MELT_DATA_DIR',Path.home()/'.local/share/melt'))
+PORT=int(os.environ.get('MELT_PORT',8765))
+HOSTS=(f'127.0.0.1:{PORT}',f'localhost:{PORT}')
+COMMAND=shlex.split(os.environ.get('MELT_WORKER','')) or [sys.executable,str(ROOT/'worker.py')]
+
+worker=None
+def exchange(req):
+ global worker
+ if worker is None or worker.poll() is not None:
+  worker=subprocess.Popen(COMMAND,stdin=subprocess.PIPE,stdout=subprocess.PIPE,bufsize=0)
+ deadline=time.monotonic()+150
+ def read(n):
+  a=bytearray()
+  while len(a)<n:
+   if not select.select([worker.stdout],[],[],max(0,deadline-time.monotonic()))[0]:raise TimeoutError
+   b=worker.stdout.read(n-len(a))
+   if not b:raise EOFError
+   a.extend(b)
+  return bytes(a)
+ pending=memoryview(json.dumps(req,ensure_ascii=False).encode()+b'\n')
+ while pending:
+  n=worker.stdin.write(pending)
+  if not n:raise EOFError
+  pending=pending[n:]
+ code,n=struct.unpack('!II',read(8))
+ if n>16000000:raise ValueError
+ return code,read(n)
+def submit(req):
+ global worker
+ if not guard.acquire(timeout=40):return 409,b'Synthesis busy'
+ try:
+  for attempt in range(2):
+   try:return exchange(req)
+   except (EOFError,TimeoutError,OSError,ValueError):
+    if worker:worker.kill();worker.wait()
+    worker=None
+    if attempt:return 502,b'Worker unavailable'
+ finally:guard.release()
+
+# Text is never executed. One private spelling book serves the editor and API.
+book=Path(os.environ.get('MELT_LEXICON',DATA/'pronunciations.json'))
+book_guard=threading.Lock()
+# Editable audition prompts for ambiguous names in the reading. Never
+# applied automatically, even to exact matches.
+examples={'technocapital':['techno capital','techno cap it all'],
+          'semiovirus':['semio virus','semi oh virus'],
+          'semiavirus':['semi ay virus','semi ah virus'],
+          'anti-cyberian':['anti cyber Ian','anti Siberian'],
+          'cyberian':['cyber Ian','Siberian']}
+def read_book():
+ try:return json.loads(book.read_text())
+ except FileNotFoundError:return {}
+def speech_mode(req):
+ lang=req.get('language','en')
+ engine=req.get('engine','kikiri' if lang=='tr' else 'kokoro')
+ if lang not in ('en','tr') or engine not in ('kokoro','kikiri','kikiri-nisan') or (lang=='en' and engine!='kokoro'):
+  raise ValueError('Use en with kokoro, or tr with kokoro, kikiri or kikiri-nisan.')
+ return dict(language=lang,engine=engine)
+def fold(text,tr):
+ return (text.translate(str.maketrans('Iİ','ıi')) if tr else text).casefold().replace('’',"'")
+def state(entries,tr=False):
+ revision=hashlib.sha256(json.dumps(entries,sort_keys=True).encode()).hexdigest()[:20]
+ rows={k.removeprefix('tr:'):v for k,v in entries.items() if k.startswith('tr:')==tr}
+ return dict(revision=revision,entries=rows,examples={} if tr else examples)
+def effective(req,entries):
+ tr=speech_mode(req)['language']=='tr'
+ local=req.get('lex',{})
+ if not isinstance(local,dict) or len(local)>24:raise ValueError('Invalid local dictionary')
+ if not entries:return req
+ tokens=set(re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*",fold(req.get('text',''),tr)))
+ rows=state(entries,tr)['entries']
+ # A Turkish spelling is portable across both front ends. Its phonemes
+ # may differ, so resolve it with the selected engine on each utterance.
+ req['lex']={**{k:(v['spelling'] if tr else '/'+v['phones']+'/') for k,v in rows.items() if k in tokens},
+             **{fold(k.strip(),tr):v for k,v in local.items()}}
+ return req
+def resolve(term,as_text,mode):
+ tr=mode['language']=='tr'
+ allowed="A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû" if tr else "A-Za-z"
+ if not isinstance(as_text,str) or not re.fullmatch(f"[{allowed}][{allowed} '-]{{0,78}}",as_text):
+  raise ValueError('Okunuşu Türkçe harflerle yaz.' if tr else 'Write the pronunciation in ordinary English words.')
+ code,raw=submit(dict(text=as_text,preview=True,**mode))
+ if code!=200:raise ValueError(raw.decode())
+ phones=json.loads(raw)['phonemes'].replace(' ','')
+ if not 1<=len(phones)<=78 or any(c in phones for c in ',.!?:;'):raise ValueError('Try a shorter spelling.')
+ code,raw=submit(dict(text=term,preview=True,lex={term:as_text if tr else '/'+phones+'/'},**mode))
+ if code!=200 or json.loads(raw)['phonemes']!=phones:raise ValueError('Choose one word or hyphenated term.')
+ return dict(term=term,spelling=as_text,phones=phones)
+def dictionary(req):
+ action=req.get('action','list')
+ mode=speech_mode(req);tr=mode['language']=='tr'
+ if action=='list':return state(read_book(),tr)
+ term=fold(req.get('term','').strip(),tr)
+ key=('tr:' if tr else '')+term
+ allowed='a-zçğıöşüâîû' if tr else 'a-z'
+ if len(term)>50 or not re.fullmatch(f"[{allowed}]+(?:['-][{allowed}]+)*",term):
+  raise ValueError('Tek bir kelime seç.' if tr else 'Choose one English word or hyphenated term.')
+ if action=='suggest':
+  options=None if tr else examples.get(term)
+  if not options:
+   code,raw=submit(dict(_suggest=term,**mode))
+   if code!=200:raise ValueError(raw.decode())
+   options=json.loads(raw)
+  return dict(term=term,suggestions=options,saved=read_book().get(key))
+ if action in ('preview','save'):
+  row=resolve(term,req.get('spelling','').strip(),mode)
+  if action=='preview':return row
+ elif action!='remove':raise ValueError('Unknown action.')
+ with book_guard:
+  entries=read_book()
+  if 'revision' in req and req['revision']!=state(entries)['revision']:raise ValueError('Dictionary changed. Reopen and try again.')
+  if action=='remove':entries.pop(key,None)
+  else:entries[key]=row
+  with tempfile.NamedTemporaryFile(mode='w',dir=book.parent,delete=False) as tmp:
+   json.dump(entries,tmp,ensure_ascii=False,indent=2)
+  os.replace(tmp.name,book)
+  return state(entries,tr)
+
+def phrases(text):
+ # Split completed sentences, prefer punctuation for long clauses. Keep
+ # abbreviations, decimal numbers, quoted spans and common markup together.
+ if any(c in text for c in ('\x60','"','“','”','://','[',']')):return [text]
+ tokens=text.split()
+ result=[];start=0
+ for i,w in enumerate(tokens):
+  n=i-start+1
+  end=w.endswith(('.', '!', '?')) and not re.fullmatch(r'(?i)(?:(?:[a-z]\.)+|(?:dr|mrs?|ms|prof|vs|etc|st|jr|sr)\.)',w)
+  split=n>=6 and w.endswith((',', ';', ':')) and not w[:-1].isdigit()
+  if end or split or n>=26 or i==len(tokens)-1:
+   result.append(' '.join(tokens[start:i+1]));start=i+1
+ if len(result)>40:raise ValueError('Too many segments.')
+ return result
+
+voice_guard=threading.Lock()
+
+def voice_id(value):
+ if not isinstance(value,str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,47}',value.lower()):
+  raise ValueError('Voice IDs use 1–48 letters, numbers, hyphens or underscores.')
+ return value.lower()
+
+def read_voice(name):
+ key=voice_id(name)
+ for folder in (DATA/'voices',ROOT/'voices'):
+  path=folder/(key+'.json')
+  if path.is_file():return json.loads(path.read_text())
+ raise ValueError('Unknown voice. List available IDs with GET /v1/voices.')
+
+def revision(p):
+ return hashlib.sha256(json.dumps(p,sort_keys=True).encode()).hexdigest()[:16]
+
+def voice_list():
+ ids={p.stem for d in (DATA/'voices',ROOT/'voices') for p in d.glob('*.json') if re.fullmatch('[a-z0-9][a-z0-9_-]{0,47}',p.stem)}
+ for key in sorted(ids):
+  p=read_voice(key)
+  yield dict(id=key,name=p.get('name',key),revision=revision(p),**speech_mode(p))
+
+class Handler(SimpleHTTPRequestHandler):
+ def __init__(self,*args,**kwargs):
+  super().__init__(*args,directory=str(ROOT/'web'),**kwargs)
+ def as_json(self,obj):
+  b=json.dumps(obj,ensure_ascii=False,allow_nan=False).encode()
+  self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8')
+  self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store')
+  self.end_headers();self.wfile.write(b)
+ def do_GET(self):
+  if self.headers.get('Host') not in HOSTS:return self.send_error(403)
+  url=urlsplit(self.path)
+  if url.path in ('/anatomi','/anatomi/','/anatomi/index.html'):
+   self.send_response(302);self.send_header('Location','/'+('?'+url.query if url.query else ''));self.end_headers();return
+  if url.path=='/v1/voices':return self.as_json(dict(voices=list(voice_list())))
+  if url.path=='/library.json':
+   def source(key):
+    path=DATA/(key+'.json')
+    if not path.is_file():path=ROOT/'examples'/(key+'.json')
+    return json.loads(path.read_text()) if path.is_file() else []
+   return self.as_json(dict(en=source('english'),tr=source('turkish'),starter=json.loads((ROOT/'voices/serona.json').read_text())))
+  return super().do_GET()
+ def install_voice(self,req):
+  key=voice_id(req.get('id'))
+  p=req['profile']
+  if not isinstance(p,dict) or not isinstance(p.get('name'),str) or not 0<len(p['name'])<=64:raise ValueError('Name your character first.')
+  mode=speech_mode(p)
+  effective(dict(p,text=''),{})
+  code,body=submit(dict(**mode,_profile=p,_validate=True))
+  if code!=200:raise ValueError('The character could not be validated.')
+  with voice_guard:
+   old=next((v for v in voice_list() if v['id']==key),None)
+   if (old and old['revision'])!=req.get('revision'):return self.invalid('Voice has changed. Reopen the API panel.',409)
+   folder=DATA/'voices';folder.mkdir(parents=True,exist_ok=True)
+   with tempfile.NamedTemporaryFile('w',dir=folder,delete=False) as f:
+    json.dump(p,f,ensure_ascii=False,allow_nan=False)
+   os.replace(f.name,folder/(key+'.json'))
+  self.as_json(dict(id=key,revision=revision(p)))
+
+ def do_POST(self):
+  speech=self.path=='/v1/audio/speech'
+  dictionary_call=self.path=='/v1/pronunciations'
+  hosts=HOSTS
+  origin=self.headers.get('Origin')
+  if self.headers.get('Host') not in hosts or self.headers.get_content_type()!='application/json' or (not (speech or dictionary_call) and self.path not in ('/take','/v1/voices')) or (origin not in tuple('http://'+h for h in hosts) and not ((speech or dictionary_call) and origin is None)):
+   return self.send_error(403)
+  mime='application/octet-stream'
+  started=time.perf_counter()
+  try:
+   n=int(self.headers.get('Content-Length','0'))
+   if not 0<n<=12000:raise ValueError('Request too long')
+   req=json.loads(self.rfile.read(n))
+   if self.path=='/v1/voices':
+    return self.install_voice(req)
+   if dictionary_call:
+    body=json.dumps(dictionary(req)).encode()
+    self.send_response(200);self.send_header('Content-Type','application/json')
+    self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)))
+    self.end_headers();self.wfile.write(body);return
+   entries=read_book()
+   streaming=False
+   if speech:
+    if not isinstance(req,dict) or not isinstance(req.get('input'),str) or not req['input'].strip() or len(req['input'])>1200:
+     return self.invalid('Expected input text (1–1200 characters).')
+    if req.get('model','melt') not in ('melt','kokoro'):raise ValueError('Use model melt.')
+    p=read_voice(req.get('voice','serona'))
+    mode=speech_mode({**({} if 'language' in req else p),**req})
+    if mode['language']=='en' and p.get('language')=='tr':raise ValueError('Choose an English voice')
+    fmt=req.get('response_format','mp3')
+    if fmt not in ('wav','pcm','mp3') or req.get('speed',1)!=1 or req.get('instructions'):
+     return self.invalid('Use format wav, pcm or mp3. Speed is set by the profile.')
+    streaming=req.get('stream',False)
+    if type(streaming)!=bool or streaming and fmt!='pcm':return self.invalid('Use response_format pcm for streaming.')
+    if 'pronunciation' in req:
+     item=dictionary({**req['pronunciation'],**mode,'action':'preview'})
+     entries[('tr:' if mode['language']=='tr' else '')+item['term']]=item
+    req=dict(**mode,text=req['input'],quote=p.get('quote','literal'),numbers=p.get('numbers','auto'),
+             lex=p.get('lex',{}) if p.get('language','en')==mode['language'] else {},_profile=p)
+   elif isinstance(req,dict):
+    req={k:v for k,v in req.items() if not k.startswith('_')}
+   if type(req)==list:
+    if len(req)==3:req.extend([0,0,-1,0,0])
+    req={'opts':req}
+   if not isinstance(req,dict) or not isinstance(req.get('text',''),str) or len(req.get('text',''))>1200:return self.send_error(400)
+   if streaming:
+    parts=phrases(req['text'])
+    if not parts:return self.invalid('Missing text')
+   effective(req,entries)
+  except (TypeError,AttributeError,KeyError):return self.send_error(400)
+  except ValueError as e:return self.invalid(str(e))
+  if streaming:return self.pcm_stream(req,parts,started)
+  code,body=submit(req)
+  if speech:
+   if code!=200:return self.invalid(body.decode('utf-8','replace'),code)
+   header,body=body.split(b'\n',1)
+   stats=json.loads(header)
+   if fmt=='wav':
+    buf=io.BytesIO()
+    with wave.open(buf,'wb') as wav:
+     wav.setparams((1,2,24000,0,'NONE',''));wav.writeframes(body)
+    body=buf.getvalue();mime='audio/wav'
+   elif fmt=='mp3':
+    try:body=subprocess.run(['ffmpeg','-loglevel','error','-f','s16le','-ar','24000','-ac','1','-i','pipe:0','-f','mp3','-b:a','96k','pipe:1'],input=body,stdout=subprocess.PIPE,check=True,timeout=15).stdout
+    except (subprocess.SubprocessError,OSError):return self.invalid('MP3 encoder unavailable',500)
+    mime='audio/mpeg'
+   stats['total']=round(1000*(time.perf_counter()-started),2)
+  self.send_response(code)
+  if speech:self.send_header('X-Melt-Timing',json.dumps(stats))
+  self.send_header('Cache-Control','no-store')
+  self.send_header('Content-Type',mime)
+  self.send_header('Content-Length',str(len(body)))
+  self.end_headers();self.wfile.write(body)
+ def pcm_stream(self,req,parts,started):
+  # Write a complete PCM phrase before requesting the next one. No WAV
+  # headers in the stream. A failed later phrase must not look like EOF.
+  self.close_connection=True
+  try:
+   for idx,text in enumerate(parts):
+    code,packet=submit(dict(req,text=text))
+    if code!=200:
+     if idx==0:return self.invalid(packet.decode('utf-8','replace'),code)
+     self.log_error('Segment %d returned %d',idx+1,code);return
+    header,pcm=packet.split(b'\n',1)
+    if not idx:
+     stats=json.loads(header)
+     stats.update(total=round((time.perf_counter()-started)*1000,2),segments=len(parts),scope='first')
+     self.protocol_version='HTTP/1.1'
+     self.send_response(200)
+     self.send_header('Content-Type','application/octet-stream')
+     self.send_header('Cache-Control','no-store')
+     self.send_header('X-Melt-Timing',json.dumps(stats))
+     self.send_header('Transfer-Encoding','chunked')
+     self.send_header('Connection','close')
+     self.end_headers()
+    self.wfile.write(('%x\r\n'%len(pcm)).encode()+pcm+b'\r\n')
+    self.wfile.flush()
+   self.wfile.write(b'0\r\n\r\n')
+  except (BrokenPipeError,ConnectionResetError):pass
+ def invalid(self,message,code=422):
+  body=json.dumps({'error':{'message':message}}).encode()
+  self.send_response(code);self.send_header('Content-Type','application/json')
+  self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+if __name__=='__main__':
+ DATA.mkdir(parents=True,exist_ok=True)
+ with ThreadingHTTPServer(('127.0.0.1',PORT),Handler) as server:
+  print(f'MELT · http://127.0.0.1:{PORT}',flush=True)
+  server.serve_forever()

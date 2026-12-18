@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Read one short utterance from stdin or argv. Write only audio to stdout."""
+import json,sys,time,http.client,argparse,urllib.request,urllib.error
+cli=argparse.ArgumentParser(description=__doc__)
+cli.add_argument('text',nargs='*')
+cli.add_argument('--voice',default='serona',help='Voice ID from the studio API panel')
+cli.add_argument('--lang','--language',choices=['en','tr'])
+cli.add_argument('--engine',choices=['kokoro','kikiri','kikiri-nisan'],help='Defaults to Kokoro for English, Kikiri for Turkish. Nisan replaces the voice blend.')
+cli.add_argument('--format',choices=['wav','pcm','mp3'],default=None)
+cli.add_argument('--timing',action='store_true')
+cli.add_argument('--url',default='http://127.0.0.1:8765/v1/audio/speech')
+cli.add_argument('--trim',action='store_true',help='Trim quiet lead-in, keeping 40 ms before speech (WAV/PCM)')
+cli.add_argument('--stream',action='store_true',help='Send each completed phrase to stdout as 24 kHz mono s16le PCM. Without text, accept one utterance per stdin line.')
+op=cli.add_mutually_exclusive_group()
+op.add_argument('--try',dest='trial',nargs=2,metavar=('TERM','SPELLING'),help='Audition one respelling, without saving it.')
+op.add_argument('--learn',nargs=2,metavar=('TERM','SPELLING'),help='Save an approved spelling to the shared dictionary.')
+op.add_argument('--suggest',metavar='TERM',help='List candidate respellings without changing the shared dictionary.')
+op.add_argument('--forget',metavar='TERM')
+op.add_argument('--lexicon',action='store_true')
+a=cli.parse_args()
+mode={k:v for k,v in dict(language=a.lang,engine=a.engine).items() if v}
+if a.stream and a.format not in (None,'pcm'):cli.error('--stream uses pcm')
+a.format=a.format or ('pcm' if a.stream else 'wav')
+if a.trim and a.format=='mp3':cli.error('--trim supports wav or pcm')
+def trim_lead(body):
+ import array,io,wave
+ raw=body
+ if a.format=='wav':
+  with wave.open(io.BytesIO(body)) as r:raw=r.readframes(r.getnframes())
+ samples=array.array('h',raw)
+ if sys.byteorder!='little':samples.byteswap()
+ # Conservative onset for low-level consonants. Leave the tail and internal pauses alone.
+ for start in range(0,len(samples)-239,240):
+  if sum(v*v for v in samples[start:start+240])>240*104**2:
+   raw=raw[max(0,start-960)*2:];break
+ if a.format=='pcm':return raw
+ result=io.BytesIO()
+ with wave.open(result,'wb') as w:
+  w.setparams((1,2,24000,0,'NONE',''));w.writeframes(raw)
+ return result.getvalue()
+def request(url,data):
+ return urllib.request.urlopen(urllib.request.Request(url,data=json.dumps({**data,**mode}).encode(),headers={'Content-Type':'application/json'}),timeout=180)
+def speak(msg):
+ data=dict(model='melt',voice=a.voice,input=msg,response_format=a.format,stream=a.stream)
+ if a.trial:
+  data['pronunciation']=dict(zip(('term','spelling'),a.trial))
+  if not msg:data['input']=a.trial[0]
+ t=time.perf_counter()
+ with request(a.url,data) as r:
+  if a.timing:print(r.headers.get('X-Melt-Timing'),file=sys.stderr)
+  if not a.stream:
+   body=r.read()
+   sys.stdout.buffer.write(trim_lead(body) if a.trim else body)
+   return
+  first=True
+  while True:
+   # read1 never blocks for the next HTTP chunk. With --trim only the
+   # first complete phrase needs buffering to identify the onset.
+   if first and a.trim:
+    info=json.loads(r.headers['X-Melt-Timing'])
+    block=trim_lead(r.read(info['frames']*2))
+   else:block=r.read1(32768)
+   if not block:break
+   sys.stdout.buffer.write(block);sys.stdout.buffer.flush()
+   if first and a.timing:print('first_pcm_ms',round(1000*(time.perf_counter()-t),1),file=sys.stderr)
+   first=False
+  if a.timing:print('complete_ms',round(1000*(time.perf_counter()-t),1),file=sys.stderr)
+try:
+ if a.learn or a.forget or a.lexicon or a.suggest:
+  if a.text:cli.error('Dictionary commands do not accept input text')
+  data=dict(action='list')
+  if a.learn:data=dict(action='save',term=a.learn[0],spelling=a.learn[1])
+  if a.suggest:data=dict(action='suggest',term=a.suggest)
+  if a.forget:data=dict(action='remove',term=a.forget)
+  with request(a.url.rsplit('/audio/speech',1)[0]+'/pronunciations',data) as r:
+   print(json.dumps(json.load(r),ensure_ascii=False))
+ elif a.stream and not a.text and not a.trial:
+  for line in sys.stdin:
+   if line.strip():speak(line.strip())
+ else:speak(' '.join(a.text) if a.text or a.trial else sys.stdin.read())
+except urllib.error.HTTPError as e:sys.exit(e.read().decode())
+except (OSError,http.client.HTTPException) as e:sys.exit(str(e))

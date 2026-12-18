@@ -1,0 +1,237 @@
+'use strict'
+let singlePassage=localStorage.meltIsolate==='yes'
+const scriptKey=()=>isTR()?'meltReadingTR28':'meltScriptEN'
+const lexKey=()=>isTR()?'meltLexTR27':'meltLex13'
+const quoteKey=()=>isTR()?'meltQuotesTR28':'meltQuotes14'
+const sourceBook=()=>isTR()?MeltSpeech.library.tr:english
+function readScript(){
+ const s=localStorage[scriptKey()]
+ return s?MeltSpeech.passages(s):sourceBook()
+}
+function parseLex(s){
+ const result={}
+ for(const row of s.split('\n')){
+  if(!row.trim())continue
+  const i=row.indexOf('='),k=row.slice(0,i).trim(),v=row.slice(i+1).trim()
+  if(i<1||!k||!v||v.length>80||k.length>50)throw Error(ui('Sözlük biçimi · terim = okunuş','Dictionary format · term = pronunciation'))
+  result[k]=v
+ }
+ if(Object.keys(result).length>24)throw Error(ui('En fazla 24 terim','Up to 24 entries'))
+ return result
+}
+function installControls(){
+ // Bind only built-in dialog labels. User names, scripts and dictionary entries are never translated.
+ const nodes=document.createTreeWalker($('readings'),NodeFilter.SHOW_TEXT)
+ while(nodes.nextNode()){
+  const n=nodes.currentNode,pair=pairedLabels.get(n.nodeValue)
+  if(pair)fixedLabels.push(on=>n.nodeValue=pair[+on])
+ }
+ captureWords=false;pairedLabels.clear()
+ $('language').onclick=()=>{
+  changeLanguage()
+  groups.splice(0,groups.length,...MeltLayers.buildGroups())
+  combinations.splice(0,combinations.length,...makeCombinations())
+  modes.splice(0,modes.length,...makeModes())
+  $('order').replaceChildren()
+  $('pronounce').textContent=ui('Telaffuz','Pronunciation')
+  $('readings').setAttribute('aria-label',$('pronounce').textContent)
+  $('play').textContent=playing?ui('Ⅱ Duraklat','Ⅱ Pause'):ui('▶ Dinle','▶ Play')
+  $('pieces').setAttribute('aria-label',ui('Pasajlar','Passages'))
+  if(loaded&&!rendering)$('runstate').textContent=mode.toUpperCase()+ui(' · canlı',' · live')
+  fillPassages();list();panel();report();isolation();persist()
+ }
+ function isolation(){
+  $('groupSpan').setAttribute('aria-pressed',String(singlePassage))
+  $('groupSpan').title=singlePassage?ui('Pasajları birleştir','Group adjacent passages'):ui('Tek pasajı dinle','Isolate this passage')
+ }
+ $('groupSpan').onclick=()=>{
+  singlePassage=!singlePassage;localStorage.meltIsolate=singlePassage?'yes':'no';isolation()
+  priorParts.clear();switchPart(part)
+ }
+ isolation()
+ $('retake').onclick=()=>{
+  let old=cfg.seed,before=seed
+  cfg.seed=crypto.getRandomValues(new Uint32Array(1))[0]>>>1;seed=cfg.seed
+  modify(true)
+  undoable(ui('Yeni yorum','New take'),()=>{cfg.seed=old;seed=before;modify(true)})
+ }
+ const input=$('readingText'),dialog=$('readingBox')
+ const original=()=>sourceBook().map(x=>x.text).join('\n')
+ const scriptParts=()=>input.value.trim()===original()?sourceBook():MeltSpeech.passages(input.value)
+ let pendingPreview=0,generation=0
+ function changed(){
+  const parts=scriptParts()
+  $('readingInfo').textContent=parts.length+ui(' pasaj',' passages')
+  $('readingForm').querySelector('.primary').disabled=!parts.length
+  clearTimeout(pendingPreview)
+  const id=++generation
+  $('spokenPreview').textContent=$('phonePreview').textContent=''
+  if(!parts.length||!$('advancedText').open)return
+  pendingPreview=setTimeout(async()=>{
+   try{
+    const req={...speechOptions(),preview:true,text:parts[0].text,quote:$('quoteMode').value,numbers:$('numMode').value,lex:parseLex($('lex').value)}
+    const resp=await fetch('/take',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req)})
+    if(!resp.ok)throw Error(renderMessage(await resp.text()))
+    const x=await resp.json()
+    if(id!==generation)return
+    $('spokenPreview').textContent=x.text
+    $('phonePreview').textContent=x.phonemes
+   }catch(e){if(id===generation)$('spokenPreview').textContent=e.message}
+  },240)
+ }
+ $('editText').onclick=()=>{
+  pause();input.value=localStorage[scriptKey()]||original()
+  $('scriptTitle').textContent=ui('Okuma metni','Script')+' · '+$('speechModel').selectedOptions[0].textContent
+  $('quoteMode').value=localStorage[quoteKey()]||(isTR()?'pause':'literal')
+  $('numMode').value=localStorage.meltNumbers14||'auto'
+  $('lex').value=localStorage[lexKey()]||''
+  $('scriptHelp').textContent=ui('Her satır yeni bir pasaj başlatır.','Each line starts a passage. Long lines split automatically.')
+  changed();dialog.showModal()
+  const offset=passages.slice(0,part).reduce((a,b)=>a+b.text.length+1,0)
+  input.focus();input.setSelectionRange(offset,offset)
+ }
+ $('readingForm').oninput=changed;$('advancedText').ontoggle=changed
+ $('readingCancel').onclick=()=>dialog.close()
+ dialog.onclose=()=>{generation++;clearTimeout(pendingPreview)}
+ for(const [key,fn] of Object.entries({
+  blankText:()=>'',fromHere:()=>passages[part].text,originalText:original,
+  sampleText:()=>isTR()?MeltSpeech.examples:'Hello, this is Serona.\nThe machine pauses, then answers in a different voice.'
+ }))$(key).onclick=()=>{input.value=fn();changed();input.focus()}
+ $('readingForm').onsubmit=e=>{
+  e.preventDefault()
+  try{
+   const parts=scriptParts(),text=input.value.trim()
+   if(!parts.length)return
+   parseLex($('lex').value)
+   const unchanged=text===(localStorage[scriptKey()]||original())
+   if(text===original())localStorage.removeItem(scriptKey())
+   else localStorage[scriptKey()]=text
+   localStorage[lexKey()]=$('lex').value
+   localStorage[quoteKey()]=$('quoteMode').value
+   localStorage.meltNumbers14=$('numMode').value
+   dialog.close();passages=parts;priorParts.clear();fillPassages();switchPart(unchanged?Math.min(part,parts.length-1):0)
+  }catch(err){$('scriptHelp').textContent=err.message}
+ }
+ installAPI()
+ installMixer()
+}
+function installAPI(){
+ const dialog=$('connect'),field=$('voiceId'),status=$('publishStatus')
+ let available=[]
+ const selected=()=>available.find(v=>v.id===field.value)
+ function update(){
+  const id=field.value,prev=selected()
+  $('publishButton').textContent=prev?ui('Sesi güncelle','Update voice'):ui('API’ye aktar','Use for API')
+  $('linkInfo').textContent=ui('B tasarımının bir kopyasını yerel ajanlara açar. Sonraki düzenlemeler otomatik aktarılmaz.','Expose a snapshot of design B to local agents. Later edits stay in the studio until you update the voice.')
+  $('snippet').textContent=field.checkValidity()?'curl -fsS '+location.origin+'/v1/audio/speech \\\n  -H "Content-Type: application/json" \\\n  -d '+String.fromCharCode(39)+JSON.stringify({model:'melt',voice:id,input:isTR()?'Hazırım.':'Signal received.',response_format:'wav'})+String.fromCharCode(39)+' \\\n  -o speech.wav':''
+  status.textContent=ui('Yerel sesler · ','Local voices · ')+available.map(v=>v.id).join(', ')
+ }
+ $('studio').onclick=async()=>{
+  field.value=(current||draftName||'voice').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'voice'
+  $('deleteVoice').disabled=!current
+  $('publishButton').disabled=true;dialog.showModal();update()
+  try{
+   available=(await (await fetch('/v1/voices',{cache:'no-store'})).json()).voices
+   $('publishButton').disabled=false;update()
+  }catch(e){status.textContent=e.message}
+ }
+ field.oninput=update
+ $('disconnect').onclick=()=>dialog.close()
+ $('copyCall').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('snippet').textContent);status.textContent=ui('Kopyalandı','Copied')}
+  catch(e){status.textContent=e.message}
+ }
+ const profile=()=>({...snapshot(),name:current||draftName||field.value,lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'})
+ $('publish').onsubmit=async e=>{
+  e.preventDefault()
+  const prev=selected(),id=field.value
+  if(prev&&!confirm(id+ui(' adlı API sesi güncellensin mi?',' · replace the current API snapshot?')))return
+  $('publishButton').disabled=true
+  try{
+   const r=await fetch('/v1/voices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile:profile(),revision:prev?.revision})})
+   const data=await r.json()
+   if(!r.ok)throw Error(data.error.message)
+   available=available.filter(v=>v.id!==id).concat(data)
+   update();status.textContent=id+ui(' · API hazır',' · ready for API calls')
+  }catch(e){status.textContent=e.message}finally{$('publishButton').disabled=false}
+ }
+ $('exportVoice').onclick=()=>{
+  const a=node('a',''),p=profile()
+  delete p.lex
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}))
+  a.download=(field.value||'melt')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+ }
+ $('importVoice').onclick=()=>$('voiceFile').click()
+ $('voiceFile').onchange=async()=>{
+  try{
+   const f=$('voiceFile').files[0]
+   if(!f||f.size>64000)throw Error('Invalid size')
+   const p=JSON.parse(await f.text()),names=MeltSpeech.voicesFor(MeltSpeech.mode(p))
+   if(!names.includes(p.voice)||!Array.isArray(p.values)||p.values.length!==defaults.length||!p.values.every(Number.isFinite)||
+     !Array.isArray(p.muted)||!p.muted.every(i=>order.includes(i))||!p.synthesis||!Number.isInteger(p.seed)||
+     (p.language==='tr'&&!MeltSpeech.library.tr.length))throw Error(ui('Uyumsuz profil','Incompatible character'))
+   const prior=captureDraft()
+   dialog.close();showDraft({...p,current:'',part:0,draftName:String(p.name||f.name).slice(0,64)})
+   undoable(ui('İçe aktarıldı','Imported'),()=>showDraft(prior))
+  }catch(e){status.textContent=e.message}
+  $('voiceFile').value=''
+ }
+ $('deleteVoice').onclick=()=>{
+  if(!current||!confirm(current+ui(' tarayıcıdan silinsin mi?',' · delete from this browser?')))return
+  const db=JSON.parse(localStorage.land8||'{}')
+  delete db[current];localStorage.land8=JSON.stringify(db)
+  draftName=current;current='';list();summary();persist();dialog.close()
+ }
+}
+
+function installMixer(){
+ $('closeMix').onclick=()=>$('mixDialog').close()
+ $('mixer').onclick=()=>{
+  const grid=$('mixGrid'),actions=$('mixActions')
+  grid.replaceChildren();actions.replaceChildren()
+  const render=()=>{
+   grid.replaceChildren()
+   const section=text=>{const box=node('section','');box.append(node('h3',text));grid.append(box);return box}
+   function control(box,k,title,max,unit='%',min=0,step=1){
+    const label=node('label',title),sel=Array.isArray(max),input=node(sel?'select':'input',''),out=node('output','')
+    if(sel){for(const s of max)input.add(new Option(s));input.selectedIndex=mix[k]}
+    else Object.assign(input,{type:'range',min,max,step,value:mix[k]})
+    input.dataset.mix=k
+    function refresh(){out.textContent=mix[k]+unit;paintRange(input)}
+    input.oninput=()=>{
+     if(k>=57&&k<=69)mix[70]=0
+     set('p'+k,sel?input.selectedIndex:+input.value);refresh();modify(false,'p'+k)
+    }
+    input.onchange=()=>{if(k>=10&&k<=22&&mix[70])render()}
+    label.append(input);if(!sel)label.append(out)
+    refresh();box.append(label)
+   }
+   for(const offset of [0,47]){
+    const box=section(offset?ui('Yankı kanalı','Echo bus'):ui('Ana kanal','Lead bus'))
+    for(const [id,name,...args] of [
+     [11,ui('Makine','Machine'),100],[10,ui('Perde','Pitch'),5,' st',-5,.1],[22,ui('Vurgu','Stress'),70],
+     [12,ui('Parlaklık','Brightness'),60,'%',-40],[13,ui('Doygunluk','Saturation'),80],[14,ui('Bit azaltma','Bit reduction'),12,' bit'],
+     [15,ui('Koro','Chorus'),65],[16,ui('Halka mod.','Ring mod'),90],[17,ui('Frekans','Frequency'),180,' Hz',4],
+     [18,ui('Oda','Reverb'),65],[19,ui('Eko','Echo'),65],[20,ui('Gecikme','Delay'),640,' ms',40],[21,ui('Çıkış','Output'),160]
+    ])control(box,id+offset,name,...args)
+   }
+   const time=section(ui('Çıkış durakları','Output timing')),echo=section(ui('Yankı olayları','Echo events'))
+   control(time,23,ui('Süre','Timing'),[ui('Model','Model'),ui('Sabit','Fixed'),ui('Uyarlanır','Adaptive')])
+   control(echo,37,ui('Konum','Placement'),en?['After sentence','On last word','Within speech','Start of sentence','Selection','Each word']:['Cümle sonu','Son kelime','Konuşma içi','Cümle başı','Seçim','Her kelime'])
+   for(const [k,tr,eng,max,unit=' ms',min=0,step=1] of [
+    [5,'Cümle','Sentence',1150,' ms',70],[24,'Uyarlama','Adaptation',100,'%'],[45,'Sapma','Variation',200],
+    [6,'Virgül','Comma',420],[34,'Sayılar','Numbers',850],[7,'Vurgu öncesi','Pre-stress',100],[8,'Bekleme','Wait',340],[80,'Tek satır','Single line',900],
+    [25,'Olasılık','Probability',100,'%'],[54,'Ara','Spacing',10,' s',0,.1],[52,'En az gecikme','Min delay',1000],[27,'En çok gecikme','Max delay',1000],
+    [53,'En az seviye','Min level',90,'%'],[26,'En çok seviye','Max level',90,'%'],[28,'Kesit','Slice length',1150,' ms',60],
+    [39,'Başlangıç','Start',900],[38,'Sapma','Variation',90,'%'],[31,'Kopyalar','Copies',4,'×',1],[30,'Uzaklık','Distance',100,'%'],
+    [32,'Ana sesi kıs','Duck lead',100,'%'],[71,'Giriş','Fade in',1200],[72,'Çıkış','Fade out',1200],[73,'Nadirlik','Rarity',100,'%']
+   ])control([5,24,45,6,34,7,8,80].includes(k)?time:echo,k,ui(tr,eng),max,unit,min,step)
+  }
+  const listen=button('',()=>{playing?pause():play();listen.textContent=playing?'Ⅱ':'▶'})
+  listen.textContent=playing?'Ⅱ':'▶'
+  const mirror=button(ui('Yankıyı ana sese bağla','Link echo to lead'),()=>{mix[70]=1;for(let i=10;i<=22;i++)mix[i+47]=mix[i];modify(true);render()})
+  const roll=button(ui('Olayları yeniden dağıt','Reshuffle events'),()=>{seed=crypto.getRandomValues(new Uint32Array(1))[0]>>>1;modify(true)})
+  actions.append(listen,mirror,roll);render();$('mixDialog').showModal()
+ }
+ $('mixDialog').onclose=()=>{panel();persist()}
+}

@@ -1,0 +1,102 @@
+<!doctype html><html lang=tr><meta charset=utf-8><meta name="melt-build" content="29.0"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href="data:,"><title>MELT · Voice Studio</title>
+<link rel=stylesheet href="desk.css?v=29.0">
+<body><header><div class=row><div class=mark><i></i><i></i><i></i><i></i><i></i></div><span class=brand>MELT</span><small>Ses stüdyosu</small><select id=speechModel aria-label="Konuşma dili ve model" title="Konuşma dili ve model">
+<option value=en>EN · Kokoro</option><option value=tr>TR · Kikiri</option><option value=tr-kokoro>TR · Kokoro</option></select></div><div class=row><button id=language title="Türkçe / English">EN</button><button id=offer hidden></button><small class=profileLabel>Karakter</small><select id=profiles aria-label="Profil"></select><button id=renameProfile title="Karakter adını değiştir" aria-label="Karakter adını değiştir" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4"/></svg></button><button id=save title="Kaydet · Ctrl+S">Kaydet</button><button id=copy hidden>Farklı kaydet</button><button id=reset title="Karakterdeki tüm değişiklikleri geri al">Kayda dön</button><button id=studio>API ↗</button></div></header>
+
+<section class=transport aria-label="Dinleme ve grafik">
+<div class=deck><button class=primary id=play>▶ Dinle</button><button id=back title="Başa dön">↤</button><select id=flow aria-label="Dinleme sırası"><option value=repeat>↻ Pasaj</option><option value=next>→ Kesintisiz</option><option value=once>Bir kez</option></select><button id=loop class=on hidden>× Seçimi bırak</button><span class=time id=time>0:00</span><button id=prev aria-label="Önceki pasaj">‹</button><select id=pieces aria-label="Meltdown pasajı"></select><button id=next aria-label="Sonraki pasaj">›</button><button id=editText>Metni düzenle</button>
+
+ <div class=pill>
+  <div id=refGroup><button id=a title="A referansını dinle">A</button><select id=reference aria-label="A karşılaştırma sesi"><option value="">Kaynak</option></select></div>
+  <button id=b class=on>B · Tasarım</button>
+ </div>
+ <button id=wav title="Dinlenen sürümü 24 kHz WAV olarak indir">↓ WAV</button>
+</div>
+<div class=legend>
+ <button id=groupSpan title="Tek pasajı dinle"></button>
+ <button data-trace=model id=modelLabel style="--key:#a4adbf">Model</button>
+ <button data-trace=design style="--key:#ffad76">Sentez</button>
+ <button data-trace=osc style="--key:#7ee1c6" id=oscKey>Osilatör</button>
+ <button data-trace=level style="--key:#baadff">Seviye</button>
+ <button data-trace=wave style="--key:#b7c4d6" id=rail>Dalga</button>
+ <button data-trace=marks style="--key:#ff9db5">İşaretler</button>
+ <button id=retake>Yeni yorum</button><button id=mixer>Mikser</button><button id=spectrum title="WAV ile aynı işlenmiş sesi incele">Spektrogram ↗</button>
+ <button id=compact title="Grafik yüksekliği" aria-label="Grafiği daralt">↕</button>
+</div><div class=graph><canvas id=graph title="Tıkla ve dinle · Sürükle ve döndür · Tekerlekle yakınlaştır · Çift tıkla ve seçimi bırak" aria-label="Perde eğrileri, enerji ve ses dalgası"></canvas><code id=probe hidden></code></div>
+<div id=tools>
+ <div class=row><button id=zoomOut aria-label="Uzaklaştır">−</button><button id=zlabel title="Tümünü ya da seçimi göster">1×</button><button id=zoomIn aria-label="Yakınlaştır">+</button></div>
+ <span id=view></span><input type=range id=pan min=0 max=1000 value=0 aria-label="Grafikte gezin"><button id=follow title="Yakınlaştırınca oynatma çizgisini izle. Elle kaydırmak takibi durdurur." class=on>Takip</button>
+ <span id=interval></span><span id=loopInfo></span>
+ <label>Dinleme <select id=speed aria-label="Dinleme hızı" title="Sadece dinleme hızını değiştirir. Sentez ve WAV aynı kalır."><option value=0.5>0,5×</option><option value=0.7>0,7×</option><option value=0.85>0,85×</option><option value=1 selected>1×</option></select></label></div>
+
+<div id=phrase class=phrase></div>
+</section>
+<div id=workbar class=space>
+ <div class=row><span id=runstate role=status>Hazırlanıyor…</span><small id=err role=alert></small><button id=undo hidden></button><button id=fresh hidden></button></div>
+ <div class=row id=quick>  <div id=machineMix></div>
+  <button id=vowel>/ɑ i u/</button>
+<button id=signal>Sinyal yolu</button><small id=previewNote></small><button id=allOn hidden>Hepsini aç</button></div>
+</div>
+<main id=workbench>
+ <aside id=sequence>
+  <div class=space><h2>Katmanlar</h2><small>B</small></div>
+  <nav id=order aria-label="Sentez sırası"></nav>
+  <button id=legacy hidden></button>
+ </aside>
+ <section id=editor aria-labelledby=heading>
+  <div class="space editorHead">
+   <div class=row><h1 id=heading></h1><button id=why aria-label="Katman açıklaması" title="Katman açıklaması">?</button></div>
+   <div class=row><button id=recipeLabel hidden></button><button id=clear>Profilden al</button>
+    <div id=layerBar>
+   <select id=layerPick aria-label="Katman kayıtları"></select>
+   <button id=layerRevert title="Katmanın kaydedilen değerlerini geri getir" hidden>Kayda dön</button>
+   <button id=layerUpdate hidden>Güncelle</button>
+   <button id=layerNew>Katmanı kaydet</button>
+  </div>
+
+   </div>
+  </div>
+  <div class=choices id=choices hidden></div>
+  <div class=helpBox id=guide hidden><p id=explain></p><span id=transfer hidden>Gri hedef · turuncu uygulanan perde</span><small id=domain></small></div>
+  <div class=space id=monitor><div id=report></div><button id=ear hidden>Farkı dinle</button></div>
+  <div id=hits></div><div id=motionInfo hidden></div>
+  <div id=resHead hidden class=space><button id=resBack>← Titreşim</button><button id=resToggle>Rezonans</button></div>
+  <div id=trLab hidden></div><div id=blendSummary hidden><label class=mixhead><b>Ritim kaynağı</b><select aria-label="Ritim kaynağı" id=voice></select></label><div class="mixbar"><div id=blendInfo></div><div id=mixStrip></div></div></div>
+  <div class=row id=loopPages hidden></div><div id=fields></div>
+
+  <div id=edges></div>
+  <div id=context aria-live=off></div>
+  <div id=nextStage class=space><button id=stageBack></button><button id=steps></button></div>
+ </section>
+</main>
+<dialog id=signalDialog>
+ <div class=space><h2 id=signalTitle>Sinyal yolu</h2><button id=signalClose>Kapat</button></div>
+ <div id=routes></div>
+</dialog>
+<dialog id=specDialog>
+ <div class=space><h2>Çıkış spektrogramı</h2><button id=specClose>Kapat</button></div>
+ <p id=specLabel></p>
+ <div id=specBox><canvas id=specPlot aria-label="Çıkıştaki zaman ve frekans dağılımı"></canvas><div id=specLine></div></div>
+ <div class=space><small>24 kHz · Hann 1024 · log Hz</small><small class=key>−82 dBFS <i></i> −4</small></div>
+ <audio controls id=specAudio></audio>
+</dialog>
+<dialog id=readingBox><form id=readingForm>
+<div class=space><h2 id=scriptTitle>Metin</h2><button type=button id=readingCancel>Vazgeç</button></div>
+<div class="row bar"><button type=button id=blankText>Yeni metin</button><button type=button id=fromHere>Bu pasaj</button><button id=originalText type=button>Kitaba dön</button><button id=sampleText type=button>Örnekleri getir</button></div>
+<textarea id=readingText aria-label="Metin" rows=9 maxlength=60000 spellcheck=false></textarea>
+<div class="space bar"><small id=readingInfo></small><label>Tırnaklar <select id=quoteMode><option value=pause>Durakla</option><option value=literal>Quote / unquote</option><option value=plain>Düz oku</option></select></label>
+<label>Sayılar <select id=numMode><option value=auto>Otomatik</option><option value=digits>Rakam rakam</option></select></label></div>
+<details id=advancedText><summary>Okunuş ve sözlük</summary><textarea id=lex rows=3 placeholder="MELT = melt"></textarea><small id=spokenPreview></small><code id=phonePreview></code></details>
+<div class="space bar"><small id=scriptHelp></small><button class=primary>Uygula</button></div>
+</form></dialog>
+<dialog id=connect><form id=publish><div class=space><h2>Ses API’si</h2><button type=button id=disconnect>Kapat</button></div>
+<div class="row bar"><label for=voiceId>Ses kimliği</label><input id=voiceId maxlength=48 required pattern="[a-z0-9][a-z0-9_\-]{0,47}" autocomplete=off><button class=primary id=publishButton>API’ye aktar</button></div>
+<p id=linkInfo></p><pre id=snippet></pre>
+<div class="space bar"><div class=row><button type=button id=importVoice>JSON aç</button><input type=file id=voiceFile accept=".json" hidden><button type=button id=exportVoice>↓ JSON</button><button type=button id=deleteVoice>Profili sil</button></div><button type=button id=copyCall>Kopyala</button></div>
+<small id=publishStatus role=status></small></form></dialog>
+<dialog id=mixDialog><div class=space><h2>Mikser</h2><button id=closeMix>Kapat</button></div><div class="row bar" id=mixActions></div><div id=mixGrid></div></dialog>
+<dialog id=savebox><form id=saveform><h2 id=saveTitle>Karakteri yeni adla kaydet</h2><input id=name type=text aria-labelledby=saveTitle required maxlength=64 placeholder="Karakter adı"><small id=warning></small><div class=space><button type=button id=cancel>Vazgeç</button><button class=primary>Kaydet</button></div></form></dialog>
+<dialog id=aid><div class=space><h2>Tasarım sesinde üç ünlü</h2><button id=close>Kapat</button></div><p>Etkin sesle sentezlenir. Perde ve tını ayarlarını izler.</p><div class=row id=vowels><button>ɑ</button><button>i</button><button>u</button><small id=aidState></small></div></dialog>
+
+<script src="/locale.js?v=29.0"></script><script src=/engine.js?v=29.0></script><script src=/shared.js?v=29.0></script><script src="/pronounce.js?v=29.0"></script>
+<script src="spectrum.js?v=29.0"></script><script src="demo.js?v=29.0"></script><script src="controls.js?v=29.0"></script><script src="studio.js?v=29.0"></script></body></html>
