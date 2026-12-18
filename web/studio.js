@@ -1120,6 +1120,7 @@ function seek(t){
  mark(Math.max(0,loaded.m.findLastIndex(m=>m[1]<=pos*1000)))
 }
 function updateWords(){
+ refreshPairs()
  let box=$('phrase')
  box.replaceChildren(...loaded.m.map(([name,a,b],i)=>{
   let q=button(name,e=>{
@@ -1184,6 +1185,27 @@ function foldLoop(label,key){
  $('fields').append(box)
  return box
 }
+function refreshPairs(){
+ const root=$('pairFilter')
+ if(!root)return
+ const label=node('label',ui('Ses çiftleri','Sound pairs'),'space'),sel=node('select','')
+ sel.id='pairRule'
+ for(const option of (en?['All pairs','Only selected','Exclude selected']:['Tüm çiftler','Sadece seçilenler','Seçilenler hariç']))sel.add(new Option(option))
+ sel.selectedIndex=restricted
+ sel.onchange=()=>{restricted=sel.selectedIndex;refreshPairs();modify(false,'p86')}
+ label.append(sel);root.replaceChildren(label)
+ if(!restricted)return
+ const box=node('div','','pairChips'),counts=new Map(phones.map(ph=>[ph,0]))
+ for(const m of loaded?.m||[])if(!/\d/.test(m[0]))for(const [,ph] of pairs(m))counts.set(ph,(counts.get(ph)||0)+1)
+ for(const [ph,count] of [...counts].sort()){
+  const b=button(ph+' · '+count,()=>{
+   phones=phones.includes(ph)?phones.filter(v=>v!==ph):[...phones,ph]
+   b.setAttribute('aria-pressed',String(phones.includes(ph)));modify(false,'p86')
+  })
+  b.setAttribute('aria-pressed',String(phones.includes(ph)));box.append(b)
+ }
+ root.append(box)
+}
 function loopFields(){
  let p=mix,box=$('fields')
  let active=[0,1,74,75,76,83].some(i=>p[i]>0)
@@ -1213,7 +1235,9 @@ function loopFields(){
  let note=node('small','','rarity');note.id='rarity';box.append(note)
  let where=foldLoop(ui("Aday sesler","Candidate sounds"),'where')
  for(let k of ['p0','p1','p74','p75','p76','p83'])add(where,k)
- if(restricted)where.append(button(ui("Ses filtresini kaldır","Remove sound filter"),()=>{restricted=0;modify(true)}))
+ const filter=node('div','','pairFilter')
+ filter.id='pairFilter';where.append(filter)
+ refreshPairs()
  let rounds=foldLoop(ui("Tur arası boşluk ve seviye","Loop gap and level"),'rounds')
  for(let k of ['p36','p50','p51','p47'])add(rounds,k)
  let source=foldLoop(ui("Ses ve efektler","Sound and effects"),'source')

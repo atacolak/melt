@@ -433,3 +433,8 @@ dialog textarea,dialog input:not([type=range]){color:var(--ink);background:#1013
 #mixGrid h3{font-size:13px;color:var(--tone);margin:8px 0}
 #mixGrid select{grid-column:2/-1}
 @media(max-width:680px){#mixGrid{grid-template-columns:1fr}}
+
+.pairFilter{border-top:1px solid var(--line);padding:10px 0}
+.pairFilter label{font-size:12px}
+.pairChips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.pairChips button{padding:4px 8px;background:#15181d}

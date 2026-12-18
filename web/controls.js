@@ -231,7 +231,25 @@ function installMixer(){
   listen.textContent=playing?'Ⅱ':'▶'
   const mirror=button(ui('Yankıyı ana sese bağla','Link echo to lead'),()=>{mix[70]=1;for(let i=10;i<=22;i++)mix[i+47]=mix[i];modify(true);render()})
   const roll=button(ui('Olayları yeniden dağıt','Reshuffle events'),()=>{seed=crypto.getRandomValues(new Uint32Array(1))[0]>>>1;modify(true)})
-  actions.append(listen,mirror,roll);render();$('mixDialog').showModal()
+  const presets=node('select','')
+  presets.id='mixPresets'
+  presets.add(new Option(ui('Mikser hazır ayarları','Mixer presets'),''));presets.options[0].disabled=true
+  for(const s of (en?['Control','Archive','Orbit','Interruption','Mneme']:['Kontrol','Arşiv','Yörünge','Kesinti','Mneme']))presets.add(new Option(s))
+  presets.onchange=()=>{
+   const before=captureDraft()
+   const styles=[
+    {0:4,5:310,11:92,15:2,16:2,18:5,25:18,26:24,29:3,31:1,33:-3.5},
+    {0:7,5:580,11:75,15:9,18:18,25:62,26:42,27:320,28:860,29:-5,30:85,31:2,33:-1,35:1,36:0,41:0},
+    {0:9,5:450,11:91,15:22,16:9,17:57,25:47,26:32,27:155,29:5,30:76,31:3,33:3},
+    {0:32,1:10,2:85,3:12,4:2,11:96,14:5,16:13,17:32,25:32,26:38,27:90,28:210,29:-7,31:3,33:-5},
+    {11:65,12:-5,13:25,18:20,21:67,6:34,34:390,35:2,36:1,41:1,40:1,29:0,37:1,25:58,26:45,27:105,38:28,31:1}
+   ]
+   mix=Object.assign(defaults.slice(),styles[presets.selectedIndex-1])
+   mix[87]=mix[35];restricted=0;phones=[]
+   modify(true);render()
+   undoable(presets.value,()=>showDraft(before))
+  }
+  actions.append(listen,presets,mirror,roll);render();$('mixDialog').showModal()
  }
  $('mixDialog').onclose=()=>{panel();persist()}
 }
