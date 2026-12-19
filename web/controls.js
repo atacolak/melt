@@ -13,7 +13,8 @@ function scriptSettings(){
 function readStatus(){
  $('readingStatus').hidden=!reading
  if(!reading)return
- const source=reading.agent?ui('Ajandan','From agent')+' · '+reading.agent:ui('Geçici okuma','Temporary reading')
+ $('skipRead').hidden=!reading.id||!!reading.finished
+ const source=reading.id?(reading.sender||ui('Etiketsiz','Unlabelled'))+' · '+reading.voice+(reading.finished?ui(' · Bitti',' · Finished'):''):ui('Geçici okuma','Temporary reading')
  $('readLabel').textContent=source+'   ·   '+ui('Pasaj ','Passage ')+(part+1)+' / '+passages.length+'   ·   '+ui('Kayıtlı metin değişmedi','Saved script unchanged')
 }
 function readScript(){
@@ -51,7 +52,7 @@ function installControls(){
   $('play').textContent=playing?ui('Ⅱ Duraklat','Ⅱ Pause'):ui('▶ Dinle','▶ Play')
   $('pieces').setAttribute('aria-label',ui('Pasajlar','Passages'))
   if(loaded&&!rendering)$('runstate').textContent=mode.toUpperCase()+ui(' · canlı',' · live')
-  fillPassages();list();panel();report();isolation();readStatus();persist()
+  fillPassages();list();panel();report();isolation();readStatus();Inbox.paint();persist()
  }
  function isolation(){
   $('groupSpan').setAttribute('aria-pressed',String(singlePassage))
@@ -134,6 +135,8 @@ function installControls(){
   if(!reading)return
   pause()
   const back=reading.back
+  if(reading.id)Inbox.disable()
+  if(back?.mode){Inbox.restore(back);return}
   reading=null
   if(!back){location.replace('/');return}
   passages=readScript();priorParts.clear();flow=back.flow;rehydrate=back
@@ -154,7 +157,10 @@ function installControls(){
    const lex=parseLex($('lex').value)
    if(e.submitter===$('readScriptNow')||$('applyScript').hidden){
     const back=reading?reading.back:{part,flow,pos,selection,zoom,left,follow}
-    reading={text,back,agent:reading?.agent,options:{lex,quote:$('quoteMode').value,numbers:$('numMode').value}}
+    const fromAgent=reading?.id&&!$('applyScript').hidden
+    if(!fromAgent)Inbox.disable()
+    const source=fromAgent?{id:reading.id,sender:reading.sender,voice:reading.voice}:{}
+    reading={text,back,...source,options:{lex,quote:$('quoteMode').value,numbers:$('numMode').value}}
     passages=parts;flow='next';rehydrate=null;mode='b';priorParts.clear()
     dialog.close();fillPassages();switchPart(0);play()
     return
@@ -165,7 +171,7 @@ function installControls(){
    localStorage[lexKey()]=$('lex').value
    localStorage[quoteKey()]=$('quoteMode').value
    localStorage.meltNumbers14=$('numMode').value
-   if(reading?.agent)history.replaceState(null,'','/')
+   if(reading?.id){Inbox.disable();history.replaceState(null,'','/')}
    reading=null;rehydrate=null
    dialog.close();passages=parts;priorParts.clear();fillPassages();switchPart(unchanged?Math.min(part,parts.length-1):0)
   }catch(err){$('scriptHelp').textContent=err.message}

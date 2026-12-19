@@ -3,7 +3,7 @@ import re,hashlib,tempfile,secrets
 import wave,io,subprocess,json,threading,os,struct,select,time
 from pathlib import Path
 import shlex,sys
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,parse_qs
 guard=threading.Lock()
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('MELT_DATA_DIR',Path.home()/'.local/share/melt'))
@@ -164,22 +164,49 @@ def voice_list():
 
 # Local handoffs are short-lived. Never put pasted text in a URL or a log.
 readings={}
-reading_guard=threading.Lock()
+reading_guard=threading.Condition()
+reading_revision=0
 
-def handoff(key=None,item=None):
+def handoff(key=None,item=None,*,after=None,done=False):
+ # One bounded, arrival-ordered inbox. Completed links remain playable until
+ # expiry or eviction. Never discard a pending reading to admit a new one.
+ global reading_revision
  with reading_guard:
-  now=time.monotonic()
-  while readings:
-   first=next(iter(readings))
-   if readings[first][0]>now:break
-   del readings[first]
+  def changed():
+   global reading_revision
+   reading_revision+=1
+   reading_guard.notify_all()
+  def expire():
+   now=time.monotonic()
+   while readings:
+    first=next(iter(readings))
+    if readings[first][0]>now:break
+    del readings[first]
+    changed()
+  expire()
   if item is not None:
-   if len(readings)>=16:del readings[next(iter(readings))]
+   if len(readings)>=16:
+    oldest=next((k for k,(_,v) in readings.items() if v.get('done')),None)
+    if oldest is None:raise ValueError('Reading queue full. Play or remove a reading first.')
+    del readings[oldest]
    key=secrets.token_urlsafe(18)
-   readings[key]=(now+3600,item)
+   readings[key]=(time.monotonic()+3600,item)
+   changed()
    return dict(id=key)
-  if key is None:return dict(id=next(reversed(readings),None))
-  return readings.get(key,(None,None))[1]
+  if key is not None:
+   row=readings.get(key,(None,None))[1]
+   if done:
+    if row and not row.get('done'):
+     row['done']=True
+     changed()
+    return dict(id=key)
+   return row.copy() if row else None
+  if after==str(reading_revision):
+   reading_guard.wait(timeout=24)
+   expire()
+  items=[dict(id=k,sender=v.get('sender',''),voice=v['voice'],preview=' '.join(v['text'][:140].split()))
+         for k,(_,v) in readings.items() if not v.get('done')]
+  return dict(id=next(reversed(readings),None),cursor=str(reading_revision),items=items)
 
 class Handler(SimpleHTTPRequestHandler):
  def handle(self):
@@ -200,7 +227,7 @@ class Handler(SimpleHTTPRequestHandler):
   if url.path in ('/anatomi','/anatomi/','/anatomi/index.html'):
    self.send_response(302);self.send_header('Location','/'+('?'+url.query if url.query else ''));self.end_headers();return
   if url.path=='/v1/voices':return self.as_json(dict(voices=list(voice_list())))
-  if url.path=='/v1/readings':return self.as_json(handoff())
+  if url.path=='/v1/readings':return self.as_json(handoff(after=parse_qs(url.query).get('after',[None])[0]))
   if url.path.startswith('/v1/readings/'):
    entry=handoff(url.path[len('/v1/readings/'):])
    if not entry:return self.invalid('Reading expired. Send the text again.',404)
@@ -233,11 +260,12 @@ class Handler(SimpleHTTPRequestHandler):
   speech=self.path=='/v1/audio/speech'
   dictionary_call=self.path=='/v1/pronunciations'
   reading=self.path=='/v1/readings'
+  finish=re.fullmatch(r'/v1/readings/([A-Za-z0-9_-]{24})/done',self.path)
   hosts=HOSTS
   origin=self.headers.get('Origin')
   api=speech or dictionary_call or reading
   if (self.headers.get('Host') not in hosts or self.headers.get_content_type()!='application/json'
-      or not (api or self.path in ('/take','/v1/voices'))
+      or not (api or finish or self.path in ('/take','/v1/voices'))
       or not (origin in tuple('http://'+h for h in hosts) or (api and origin is None))):
    return self.send_error(403)
   mime='application/octet-stream'
@@ -247,12 +275,18 @@ class Handler(SimpleHTTPRequestHandler):
    # A JSON-escaped supplementary character can take 12 bytes.
    if not 0<n<=(60000*12+256 if reading else 12000):raise ValueError('Request too long')
    req=json.loads(self.rfile.read(n))
+   if finish:return self.as_json(handoff(finish[1],done=True))
    if reading:
     value=req.get('input')
     if not isinstance(value,str) or not 0<len(value.encode('utf-16-le'))<=120000 or not any(c.isalnum() for c in value):
      raise ValueError('Send 1–60,000 characters including words or digits.')
     key=voice_id(req.get('voice','serona'))
-    return self.as_json(handoff(item=dict(voice=key,profile=read_voice(key),text=value)))
+    sender=req.get('sender','')
+    if not isinstance(sender,str) or len(sender)>48 or not sender.isprintable():
+     raise ValueError('Use a sender label of at most 48 printable characters.')
+    item=dict(voice=key,profile=read_voice(key),text=value)
+    if sender.strip():item['sender']=sender.strip()
+    return self.as_json(handoff(item=item))
    if self.path=='/v1/voices':
     return self.install_voice(req)
    if dictionary_call:

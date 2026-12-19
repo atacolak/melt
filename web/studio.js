@@ -1006,8 +1006,8 @@ async function setup(){
     waitEnd=true
     if(queued)adopt(queued,0,false)
     else{$('runstate').textContent=ui("Sonraki pasaj hazırlanıyor","Preparing next passage");warm()}
-   }else if(reading&&flow==='next'&&!selection){stopReading()}
-   else{pause();seek(0)}
+   }else if(reading&&flow==='next'&&!selection){stopReading();Inbox.ended()}
+   else{pause();seek(0);if(!reading?.id||loaded.after===passages.length)Inbox.ended()}
    return
   }
   pos=p;mark(Math.max(0,i-1))
@@ -1115,10 +1115,10 @@ function stopReading(){
  if(part&&reading)switchPart(0)
  else if(loaded){sendMix();seek(0)}
 }
-$('halt').onclick=stopReading
-function pause(){playing=false;work?.port.postMessage({running:false});$('play').textContent=ui("▶ Dinle","▶ Play")}
+$('halt').onclick=()=>{Inbox.disable();stopReading()}
+function pause(){const active=playing;playing=false;if(active)Inbox.hold();work?.port.postMessage({running:false});$('play').textContent=ui("▶ Dinle","▶ Play")}
 function play(){
- ctx.resume();demo?.stop();stopVowels();playing=true;$('play').textContent=ui("Ⅱ Duraklat","Ⅱ Pause")
+ ctx.resume();demo?.stop();stopVowels();playing=true;Inbox.resumed();$('play').textContent=ui("Ⅱ Duraklat","Ⅱ Pause")
  if(loaded){
   if(waitEnd&&queued)adopt(queued,0,false)
   else if(!waitEnd)work.port.postMessage({running:true})
@@ -1989,14 +1989,6 @@ function startOffer(next){
   mode='b';two=true;panel();switchPart(cue.part)
  }else modify(true)
 }
-async function checkInbox(){
- if(document.hidden)return
- try{
-  const {id}=await (await fetch('/v1/readings',{cache:'no-store'})).json()
-  $('incoming').hidden=!id||id===localStorage.meltSeen
-  if(id)$('incoming').href='/?read='+encodeURIComponent(id)
- }catch{}
-}
 async function boot(){
  $('voice').replaceChildren(...voices.map(s=>new Option(s,s)))
  init=setup();await MeltSpeech.init()
@@ -2039,18 +2031,9 @@ async function boot(){
  let readError=''
  if(token){
   try{
-   const resp=await fetch('/v1/readings/'+encodeURIComponent(token),{cache:'no-store'})
-   if(!resp.ok)throw Error(ui('Okuma bağlantısının süresi doldu. Metni yeniden gönder.','Reading link expired. Send the text again.'))
-   const {text,profile,voice}=await resp.json()
-   if(!MeltSpeech.passages(text).length)throw Error(ui('Metin boş.','Missing text.'))
-   const {lex={},quote=profile.language==='tr'?'pause':'literal',numbers='auto'}=profile
-   reading={text,agent:voice,back:null,options:{lex,quote,numbers}}
-   s={...profile,current:'',draftName:profile.name,flow:'next',part:0}
-   localStorage.meltSeen=token
+   s=Inbox.draft(token,await Inbox.fetchItem(token),null)
   }catch(e){readError=e.message}
  }
- checkInbox()
- document.addEventListener('visibilitychange',checkInbox)
  otherDraft=s.otherDraft||null
  tab=s.tab??4;page=s.page||0;flow=s.flow||'repeat';speed=s.speed||1;rehydrate=s;apply(s)
  if(current===edition&&Object.hasOwn(JSON.parse(localStorage.land8||'{}'),'Serona'))$('reference').value='Serona'
@@ -2071,9 +2054,9 @@ async function boot(){
   $('offer').textContent=ui("Deneme öncesine dön","Return to draft");$('offer').hidden=false
  }else if(!reading)sessionStorage.removeItem('meltUndo18')
  if(query.has('offer'))readOffer()
+ Inbox.init()
  requestAnimationFrame(frame)
  setInterval(async()=>{
-  checkInbox()
   try{
    let html=await fetch('index.html',{cache:'no-store'}).then(r=>r.text()),build=html.match(/name="melt-build" content="([^"]+)"/)?.[1]
    if(build&&build!==document.querySelector('[name=melt-build]').content&&!drag&&!playing&&!reading&&!document.querySelector('dialog[open], input:active')){persist();location.reload()}

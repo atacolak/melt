@@ -25,16 +25,20 @@ Open [MELT](http://127.0.0.1:8765/) in Chrome or Firefox. The first render initi
 
 Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text file. Use **Ctrl/Command + Enter** to play it once in the selected design. Long lines split into passages. Pause to hold the current position, click a word to seek, or press **■** to stop and rewind. Use **Edit text** to make changes or **Back to script** to leave the temporary reading. The **Apply** action explicitly replaces the browser script. WAV export covers the current rendered passage.
 
-To hand off text from an agent, pass plain text over stdin or as an argument.
+### Queue a reading from an agent
+
+Pipe a text file or pass text as a single argument. Identify the sender separately from the voice.
 
 ```sh
-./melt-tts --web --voice serona "Signal received."
-./melt-tts --web --voice serona < article.txt
+./melt-tts --web --sender editor --voice serona "Signal received."
+./melt-tts --web --sender researcher --voice serona < notes.txt
 ```
 
-Give the listener the printed URL. It opens on the machine running the studio. An open studio also shows **Agent text** for the latest arrival. The player loads the voice snapshot captured at submission and waits for the listener. New submissions leave playback alone. The [agent instructions](skills/melt-tts/SKILL.md) use the same command.
+In an open studio, the queue appears above the transport. Select **Play** beside a message, expand **Queue** to inspect pending readings, or use × to remove a message. **Back to script** restores the previous design and playback position. The printed URL is a fallback when no studio is open. [Agent instructions](skills/melt-tts/SKILL.md) describe the same workflow.
 
-The local server holds the last 16 readings in memory for up to an hour. Restarting it invalidates links. Each reading accepts up to 60,000 UTF-16 code units. Model and language limits still apply to individual passages. Treat links as private. Other clients on this machine can read the latest submission.
+Turn on **Live listening** to play queued and new readings in arrival order while this tab stays open. Pause holds the current message. Stop rewinds and disarms live listening. Skip finishes the current item and advances in live mode. One tab per browser profile and origin can hold the live listening lock. Manual playback stays available. No microphone is used.
+
+The server keeps up to 16 readings in memory for one hour. Restarting invalidates links. Completed messages leave the queue and can be evicted to make room. When all 16 are pending, the next submission returns an error. Each accepts up to 60,000 UTF-16 code units. Language and model limits still apply per passage. The sender label is self-reported. Local clients can access these readings.
 
 ## Design a voice
 
@@ -83,8 +87,9 @@ def say(text, sink):
 
 | Request | Behavior |
 | --- | --- |
-| `POST /v1/readings` | Submit `input` and `voice`. Use the returned `id` as `/?read=<id>` on the studio host. |
-| `GET /v1/readings` | Most recent ID. Append `/<id>` to retrieve that reading and its voice snapshot. |
+| `POST /v1/readings` | Submit `input`, `voice` and optional `sender` (48 printable characters). The CLI supports `--sender` and `MELT_SENDER`. |
+| `GET /v1/readings` | Ordered pending `items`, latest `id` and `cursor`. Use `?after=<cursor>` to wait up to 24 seconds for changes. Append `/<id>` to retrieve one reading with its voice snapshot. |
+| `POST /v1/readings/<id>/done` | Same-origin studio request to finish or dismiss the reading. |
 | `GET /v1/voices` | Installed voice IDs, languages, engines and revisions |
 | `POST /v1/audio/speech` | `input` up to 1,200 characters. Choose `wav`, `mp3` (default) or raw `pcm`. Speed is controlled by the character. |
 | `stream: true` with `response_format: "pcm"` | HTTP chunks as each phrase finishes. Network reads may split or combine phrases. |

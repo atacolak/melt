@@ -57,6 +57,23 @@ def run():
             server.readings[token] = (0, None)
             call('/v1/readings/' + token, expected=404)
             assert json.loads(call('/v1/readings')[0])['id'] is None
+            named = subprocess.check_output(cli+['--web','--sender','Reader','A new reading.'],text=True).strip().split('=')[-1]
+            second = json.loads(call('/v1/readings',{'input':'Next.','sender':'Editor'})[0])['id']
+            inbox = json.loads(call('/v1/readings')[0])
+            assert [row['id'] for row in inbox['items']] == [named, second]
+            assert [row['sender'] for row in inbox['items']] == ['Reader','Editor']
+            assert json.loads(call('/v1/readings/'+named)[0])['sender']=='Reader'
+            call('/v1/readings',{'input':'No.','sender':'broken\nlabel'},expected=422)
+            call('/v1/readings/'+named+'/done',{},expected=403)
+            call('/v1/readings/'+named+'/done',{},origin=True)
+            resumed = json.loads(call('/v1/readings?after='+inbox['cursor'])[0])
+            assert [row['id'] for row in resumed['items']]==[second]
+            # Full queues must not evict unread messages.
+            for i in range(15):
+                call('/v1/readings',{'input':f'Item {i}'})
+            call('/v1/readings',{'input':'One too many'},expected=422)
+            assert json.loads(call('/v1/readings')[0])['items'][0]['id']==second
+            assert server.worker is None
             install = dict(id='studio-check',profile=voice)
             call('/v1/voices',install,expected=403)
             call('/v1/voices',dict(id='../oops',profile=voice),origin=True,expected=422)

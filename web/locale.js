@@ -10,7 +10,7 @@ function changeLanguage(toggle=true){
 changeLanguage(false)
 {
  const strings={
- 'Metin okut':'Read aloud','▶ Sesli oku':'▶ Read aloud','Dosya aç':'Open file','Durdur ve başa dön':'Stop and rewind','Metne dön':'Back to script','Ajandan metin ↗':'Agent text ↗',
+ 'Metin okut':'Read aloud','▶ Sesli oku':'▶ Read aloud','Dosya aç':'Open file','Durdur ve başa dön':'Stop and rewind','Metne dön':'Back to script','Aktif dinleme':'Live listening','Atla':'Skip',
  'Okunacak metni yaz veya yapıştır…':'Type or paste text here…',
  'Tek pasajı dinle':'Isolate this passage',
  'Ses stüdyosu':'Voice studio','Yeni yorum':'New take','Mikser':'Mixer','Metin':'Script','Bu pasaj':'Current passage','Yeni metin':'New script','Kitaba dön':'Restore reading',

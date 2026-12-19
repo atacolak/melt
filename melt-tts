@@ -6,6 +6,7 @@ import json,sys,time,http.client,argparse,urllib.request,urllib.error
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument('text',nargs='*')
 cli.add_argument('--voice',default='serona',help='Voice ID from the studio API panel')
+cli.add_argument('--sender',help='Display label for this browser reading, e.g. agy or omp. This label is self-reported.')
 cli.add_argument('--lang','--language',choices=['en','tr'])
 cli.add_argument('--engine',choices=['kokoro','kikiri','kikiri-nisan'],help='Defaults to Kokoro for English, Kikiri for Turkish. Nisan replaces the voice blend.')
 cli.add_argument('--format',choices=['wav','pcm','mp3'],default=None)
@@ -15,7 +16,7 @@ cli.add_argument('--url',default='http://127.0.0.1:8765/v1/audio/speech')
 cli.add_argument('--trim',action='store_true',help='Trim quiet lead-in, keeping 40 ms before speech (WAV/PCM)')
 cli.add_argument('--stream',action='store_true',help='Send each completed phrase to stdout as 24 kHz mono s16le PCM. Without text, accept one utterance per stdin line.')
 op=cli.add_mutually_exclusive_group()
-op.add_argument('--web',action='store_true',help='Send up to 60,000 characters to the local player and print its one-hour link. Playback starts only on Play.')
+op.add_argument('--web',action='store_true',help='Send up to 60,000 characters to the local player and print its one-hour link. The studio waits for Play unless live listening is enabled.')
 op.add_argument('--try',dest='trial',nargs=2,metavar=('TERM','SPELLING'),help='Audition one respelling, without saving it.')
 op.add_argument('--learn',nargs=2,metavar=('TERM','SPELLING'),help='Save an approved spelling to the shared dictionary.')
 op.add_argument('--suggest',metavar='TERM',help='List candidate respellings without changing the shared dictionary.')
@@ -23,6 +24,7 @@ op.add_argument('--forget',metavar='TERM')
 op.add_argument('--lexicon',action='store_true')
 a=cli.parse_args()
 mode={k:v for k,v in dict(language=a.lang,engine=a.engine).items() if v}
+if a.sender and not a.web:cli.error('--sender requires --web')
 if a.web and (mode or a.stream or a.output or a.format or a.trim):
  cli.error('--web takes a published --voice and text. Use the studio for playback settings.')
 if a.output and (a.stream or a.learn or a.forget or a.lexicon or a.suggest):
@@ -106,7 +108,7 @@ try:
   msg=' '.join(a.text) if a.text else sys.stdin.read(60001)
   if not a.url.endswith('/v1/audio/speech'):cli.error('--web requires a MELT /v1/audio/speech URL')
   base=a.url.rsplit('/v1/audio/speech',1)[0]
-  with request(base+'/v1/readings',dict(voice=a.voice,input=msg)) as r:
+  with request(base+'/v1/readings',dict(voice=a.voice,input=msg,sender=a.sender or os.getenv('MELT_SENDER',''))) as r:
    print(base+'/?read='+urllib.parse.quote(json.load(r)['id'],safe=''))
  elif a.learn or a.forget or a.lexicon or a.suggest:
   if a.text:cli.error('Dictionary commands do not accept input text')
