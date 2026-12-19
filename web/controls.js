@@ -161,7 +161,7 @@ function installControls(){
     const back=reading?reading.back:{part,flow,pos,selection,zoom,left,follow}
     const fromAgent=reading?.id&&!$('applyScript').hidden
     if(!fromAgent)Inbox.disable()
-    const source=fromAgent?{id:reading.id,sender:reading.sender,voice:reading.voice}:{}
+    const source=fromAgent?{id:reading.id,sender:reading.sender,voice:reading.voice,profile:reading.profile}:{}
     reading={text,back,...source,options:{lex,quote:$('quoteMode').value,numbers:$('numMode').value}}
     passages=parts;flow='next';rehydrate=null;mode='b';priorParts.clear()
     dialog.close();fillPassages();switchPart(0);play()

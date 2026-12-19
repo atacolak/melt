@@ -25,6 +25,9 @@ bounds={
  'mode':(0,8,0),'amount':(0,100,100),'where':(0,100,28),'lock':(25,1400,250),
  'recover':(0,700,125),'until':(0,2,0),'lag':(25,550,100),'repeat':(1,4,2),
  'delay':(80,1400,380),'ghost':(0,80,32),'seed':(0,2147483647,32)}
+vowel_ranges=('vowel','commaVowel','endVowel','listVowel','asideVowel')
+for k in vowel_ranges+('asidePitch',):
+ bounds[k]=bounds[k+'Max']=(-6,6,0) if k=='asidePitch' else (-60,200,0)
 def config(raw):
  if not isinstance(raw,dict):raise ValueError('Geçersiz ses tasarımı')
  out={}
@@ -32,6 +35,10 @@ def config(raw):
   x=raw.get(k,v)
   if type(x) not in (int,float) or not lo<=x<=hi:raise ValueError('Aralık dışı · '+k)
   out[k]=float(x) if k=='detail' else int(x)
+ for key in vowel_ranges+('asidePitch',):
+  high=key+'Max'
+  if high not in raw:out[high]=out[key]
+  if out[key]>out[high]:out[key],out[high]=out[high],out[key]
  if 'weights' in raw:
   weights=raw['weights']
   if type(weights)!=list or not weights or any(type(x) not in (float,int) or not 0<=x<=10000 for x in weights) or not sum(weights):
@@ -67,21 +74,39 @@ def syllables(sym):
    cuts.add(k)
  return sorted(cuts)
 
-def timing(sym,d,c,series):
+# Ranges are sampled by phoneme position so changing an amount does not
+# reshuffle other positions or consume the neural decoder's random stream.
+def draw(c,key,sym,token):
+ lo,hi=c[key],c[key+'Max']
+ if lo==hi:return lo
+ ident=f"{c['seed']}|{key}|{token}|{sym}".encode()
+ u=int.from_bytes(hashlib.blake2s(ident,digest_size=4).digest(),'little')/2**32
+ return round(lo+(hi-lo)*u,2)
+
+def active(c,key):return c[key]!=0 or c[key+'Max']!=0
+
+def timing(sym,d,c,series,events=None):
  orig=d.copy()
  marks=[]; vowels=[]; start=0
+ contexts={}
+ aside_marks={i for a,b,_ in c.get('asides',()) for i in (a,b)}
  for j,ch in enumerate(sym):
   if ch in NUCLEI:
    vowels.append(j)
   if ch in '.,;:!?':
    comma=ch in ',;:'
    add=c['listGap' if j in series else 'comma' if comma else 'phrase']
-   if any(j in (a,b) for a,b,_ in c.get('asides',())):add+=c['asideGap']
+   if j in aside_marks and not active(c,'asideVowel'):add+=c['asideGap']
    if c['paragraph'] and j==len(sym)-2:add+=c['paragraph']
    # Keep punctuation continuous, do not stretch a speech waveform.
    d[j]=max(1,d[j]+round(add/25))
    v=next((i for i in reversed(vowels) if i>=start),None)
-   if v is not None:d[v]=max(1,round(d[v]*(1+c['lengthen']/100)))
+   if v is not None:
+    key='commaVowel' if comma else 'endVowel'
+    if j in series and active(c,'listVowel'):key='listVowel'
+    if j in aside_marks and active(c,'asideVowel'):key='asideVowel'
+    if active(c,key):contexts[v]=key
+    elif c['lengthen']:d[v]=max(1,round(d[v]*(1+c['lengthen']/100)))
    marks.append((j,v));start=j+1
  if c['rate']!=100:
   for i,ch in enumerate(sym):
@@ -103,7 +128,16 @@ def timing(sym,d,c,series):
    if group==3:targets.append(indices[-1])
    if group==4:targets.extend(indices)
  else:targets=[j]
- for k in targets:d[k]=max(1,round(d[k]*(1+c['vowel']/100)))
+ # Each nucleus has one articulation rule. A contextual range replaces
+ # the ordinary selection there, avoiding two rounds of vowel stretching.
+ rules={k:'vowel' for k in targets if sym[k] in NUCLEI}
+ rules.update(contexts)
+ for k,key in sorted(rules.items()):
+  amount=draw(c,key,sym,k)
+  before=int(d[k])
+  d[k]=max(1,round(before*(1+amount/100)))
+  if events is not None and active(c,key):
+   events.append([k,sym[k],key,amount,before*25,int(d[k])*25])
  if c['mode']==1:d[j]+=round(c['lock']/25*c['amount']/100)
  if d.sum()>2350:raise ValueError('Bu ayarda bölüm çok uzadı. Hızı artır veya daha kısa bölüm seç.')
  offsets=np.r_[0,np.cumsum(d)]
@@ -264,10 +298,11 @@ def contour(sym,off,source,c,stats=None):
   a,b=int(off[left+1]*2),int(off[right]*2)
   idx=np.flatnonzero(voiced[a:b])+a
   if not len(idx):continue
-  if c['asideTone']:
-   out[idx]=np.minimum(490,out[idx]*2**(c['asideTone']/12))
+  shift=draw(c,'asidePitch',sym,left) if active(c,'asidePitch') else c['asideTone']
+  if shift:
+   out[idx]=np.minimum(490,out[idx]*2**(shift/12))
    target_hz[idx]=out[idx]
-  asides.append([a,b,label])
+  asides.append([a,b,label,shift])
  if stats is not None:stats['asides']=asides
  # A question is an explicit final pitch gesture, independent of the
  # normal span, word steps and pause controls. The limiter still runs last.
@@ -318,7 +353,10 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
  z,_=model.predictor.lstm(d)
  dur=torch.sigmoid(model.predictor.duration_proj(z)).sum(-1).round().clamp(min=1).long().flatten().cpu().numpy()
  sym='_'+ps+'_'
- off,j,marks,orig=timing(sym,dur,c,series)
+ vowels=[] if inspect else None
+ off,j,marks,orig=timing(sym,dur,c,series,vowels)
+ if vowels:
+  for e in vowels:e[0]=int(off[e[0]])*2
  index=torch.as_tensor(np.repeat(np.arange(len(sym)),dur),device=model.device)
  en=d.transpose(-1,-2).index_select(2,index)
  f,n=model.predictor.F0Ntrain(en,style)
@@ -374,7 +412,7 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
    edge=np.arange(len(layer));win=np.minimum(1,np.minimum(edge,len(layer)-1-edge)/300)
    x[t0:t1]+=layer*win*c['ghost']*.01*c['amount']*.01
    e['ghost']=[t0/24,t1/24]
- out=dict(**stats,asr0=a0,asr=movement(A) if inspect else None,base=base.round(1).tolist(),f=F.round(1).tolist(),n=array(n).round(2).tolist(),before=N.round(2).tolist(),
+ out=dict(**stats,vowels=vowels,asr0=a0,asr=movement(A) if inspect else None,base=base.round(1).tolist(),f=F.round(1).tolist(),n=array(n).round(2).tolist(),before=N.round(2).tolist(),
           raw=orig.tolist(),ticks=dur.tolist(),event=e,breaks=marks)
  last=len(sym.rstrip(' .,:;!?_ː'))-1
  if last>0 and sym[last] in NUCLEI and dur[last]>orig[last]:

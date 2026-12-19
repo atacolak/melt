@@ -98,6 +98,7 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
 
 const MeltLayers=(()=>{
 const voices=["Kore","Onyx","Heart","Echo","Emma","George","Sarah","Sky","Michael","Alice","Lewis","Bella","Nova","Fenrir"],codec=/^p\d+$/
+const articulationRanges=['vowel','commaVowel','endVowel','listVowel','asideVowel','asidePitch']
 const buildGroups=()=>[
 [ui("Perde","Pitch"),ui("Konuşurken ton ne zaman değişsin?","When should the pitch change?"),ui("Basamak, ana vurgudan önce hece varsa kelimeyi iki tona böler. İki ucu eşitleyerek sabit bir sıçrama da seçebilirsin.","A step can occur before the main stress when there is a preceding syllable."),[
 [ui("Basamak","Step"),{scope:5,follow:100,span:14,jump:-4,jumpMax:-4}],[ui("Değişken","Variable"),{scope:5,follow:100,span:14,jump:-8,jumpMax:5,stepChance:65}],[ui("Kelime","Word"),{scope:3,follow:90,span:15}],[ui("Hece","Syllable"),{scope:4,follow:90,span:15}],[ui("Cümle","Sentence"),{scope:1,follow:90,span:15}],[ui("Düz · 165 Hz","Flat · 165 Hz"),{center:165,span:0,follow:0,scope:0}],['Model',{span:100}]],[
@@ -128,8 +129,8 @@ const buildGroups=()=>[
 ['hyst',ui("Notayı tut","Hold note"),0,300,0,' ct',ui("Artırınca küçük perde değişimlerini görmezden gelir. Yeni notaya geçmek zorlaşır.","Ignore smaller pitch deviations before changing notes.")],
 ['overshoot',ui("Hedefi aş","Overshoot"),0,60,0,'%',ui("Artırınca ses, yükselirken veya alçalırken hedefi biraz geçip geri gelebilir.","Allow the pitch to move beyond its target before settling.")],
 ['release',ui("Geri dönüş süresi","Return time"),0,500,0,' ms',ui("Artırınca sıra dışı bir tondan normal perdeye dönüş uzar.","Increase for a slower return to the intended pitch.")]]],
-[ui("Duraklar","Pauses"),ui("Nerede ne kadar beklesin?","Where should the voice wait?"),ui("Kokoro durakları tahmin eder. 0 ms modelin planını korur. Eklediğin süre, ses üretilmeden önce ilgili işaretin süresine katılır.","Kokoro predicts the original timing. A zero adjustment keeps its pause."),[
-[ui("Modelin ritmi","Model timing"),{rate:100}],[ui("Ara söz","Asides"),{asideGap:75,asideTone:-2}],[ui("Askıda","Suspend"),{lengthen:60,ending:0,reset:-2,phrase:100}],[ui("Keskin","Sharp"),{lengthen:-35,ending:-3,reset:3,comma:50}],[ui("Liste","List"),{comma:25,listGap:200,phrase:125}],[ui("Ağır","Heavy"),{rate:88,phrase:100,lengthen:40}]],[
+[ui("Duraklar","Pauses"),ui("Nerede ne kadar beklesin?","Where should the voice wait?"),ui("0 ms modelin tahminini korur. Sesli beklemeler için Söyleyiş → Ünlüler. Aşağıdaki aralıklar noktalama süresini değiştirir.","Zero keeps model timing. For voiced holds use Articulation → Vowels. Gap controls change punctuation duration."),[
+[ui("Modelin ritmi","Model timing"),{rate:100}],[ui("Askıda","Suspend"),{lengthen:60,ending:0,reset:-2,phrase:100}],[ui("Keskin","Sharp"),{lengthen:-35,ending:-3,reset:3,comma:50}],[ui("Liste","List"),{comma:25,listGap:200,phrase:125}],[ui("Ağır","Heavy"),{rate:88,phrase:100,lengthen:40}]],[
 ['rate',ui("Okuma hızı","Reading speed"),70,135,100,'%',ui("Artırınca model sesleri daha kısa okur. Dinleme hızı yalnızca oynatmayı değiştirir.","Higher values shorten the model’s speech units.")],
 ['phrase',ui("Cümle arası","Sentence gap"),-100,250,0,' ms',ui("Artı değer nokta, soru ve ünlemde daha çok zaman ayırır. Eksi değer kısaltır.","Add time after a full stop, question mark or exclamation mark."),25],
 ['comma',ui("Virgülde bekle","Comma gap"),-100,250,0,' ms',ui("Artı değer cümle içindeki noktalama işaretlerinde okumayı bekletir. Sayı dizilerinin ayrı ayarı var.","Adjust pauses within a sentence."),25],
@@ -141,11 +142,21 @@ const buildGroups=()=>[
 ['ending',ui("Duraktan önce ton","Pitch before pause"),-7,7,0,' st',ui("Eksi tonun aşağı inmesini, artı yükselmesini sağlar. Doğal tonlama azsa fark küçülür.","Negative values lower the pitch into a stop. Positive values raise it.")],
 ['reset',ui("Duraktan sonra ton","Pitch after pause"),-7,7,0,' st',ui("Eksi yeni söze daha kalın, artı daha ince başlatır. Etki ilk seslerde söner.","Set how high the next phrase begins.")]]],
 [ui("Söyleyiş","Articulation"),ui("Kelimeler ne kadar belirgin olsun?","How distinct should words be?"),ui("Ünlü süresi değişince Kokoro tonlamayı yeni ritme göre hesaplar. Sesleri ayırt et ayarı ise süreleri korur.","Changing vowel length makes Kokoro recompute intonation. Phonetic detail keeps timing intact."),[
-['%0',{detail:0}],['%0,1',{detail:.1}],['%0,5',{detail:.5}],['%1',{detail:1}],['%100',{detail:100}],[ui("Yuvarla","Round"),{memory:52}],[ui("Seviyeyi düzleştir","Flatten dynamics"),{n:0}],[ui("Vurguyu uzat","Stretch stress"),{vClass:1,vowel:100}]],[
+['%0',{detail:0}],['%0,1',{detail:.1}],['%0,5',{detail:.5}],['%1',{detail:1}],['%100',{detail:100}],[ui("Yuvarla","Round"),{memory:52}],[ui("Seviyeyi düzleştir","Flatten dynamics"),{n:0}],[ui("Vurguyu uzat","Stretch stress"),{vClass:1,vowel:100,vowelMax:100}],
+[ui("Ara söz","Asides"),{asideVowel:35,asideVowelMax:80,asidePitch:-3,asidePitchMax:-1}],
+[ui("Uzun ara söz","Long asides"),{asideVowel:80,asideVowelMax:135,asidePitch:-3,asidePitchMax:-1}],
+[ui("Akıcı bitiş","Flowing endings"),{commaVowel:25,commaVowelMax:50,endVowel:10,endVowelMax:40,listVowel:5,listVowelMax:20}],
+[ui("Bağlamı sıfırla","Clear context"),Object.fromEntries(articulationRanges.slice(1).flatMap(k=>[[k,0],[k+'Max',0]]))]],[
 ['detail',ui("Sesleri ayırt et","Phonetic detail"),0,100,100,'%',ui("%0’da fonetik ayrıntılar ortalamaya iner. İlk yarıda %0–1 arasını ince ayarlarsın. %100 modelin tüm ayrıntılarını korur.","0% blends phonetic features towards their mean. The first half of this dial covers 0–1%. 100% keeps all detail.")],
 ['memory',ui("Sesleri kaynaştır","Blend sounds"),0,130,0,' ms',ui("Artırınca komşu sesler birbirine karışır. Fazlası ünsüzleri bulanıklaştırabilir.","Blend adjacent sounds. Too much can blur consonants.")],
 ['n',ui("Modelin seviye hareketi","Model dynamics"),0,100,100,'%',ui("Azaltınca modelin N sinyalindeki değişimler düzleşir. Bu ayar ses yüksekliğini doğrudan kontrol etmez.","Reduce variation in the model’s N signal. Output gain is independent.")],
 ['vClass',ui("Hangi ünlüler?","Vowel selection"),[ui("Her kesitte tek ünlü","One per segment"),ui("Vurgulu hecelerin ünlüleri","Stressed vowels"),ui("Her kelimenin ilk ünlüsü","First vowel of each word"),ui("Her kelimenin son ünlüsü","Last vowel of each word"),ui("Bütün ünlüler","All vowels")],1,ui("Seçim, yazıdaki harflere değil duyulan seslere göre yapılır.","Selection follows pronounced sounds and stress markers.")],
+['commaVowel',ui("Virgül öncesi","Before a comma"),-60,200,0,'%',ui("Virgül, noktalı virgül ve iki noktadan önceki son ünlü. İki uç da 0 ise genel kural geçerlidir.","Last vowel before a comma, semicolon or colon. Two zeros inherit the general rule.")],
+['endVowel',ui("Cümle sonunda","Sentence ending"),-60,200,0,'%',ui("Nokta, ünlem ve sorudan önceki son ünlü. Soru eğrisi bu yeni süreyi izler.","Last vowel before a full stop, exclamation or question mark. The question contour follows the new timing.")],
+['listVowel',ui("Sayı dizisinde","Number list"),-60,200,0,'%',ui("Sayı dizilerinde virgülden önceki son ünlü. 0–0 virgül ayarını kullanır.","Final vowel before a comma in a number series. Two zeros inherit the comma rule.")],
+['asideVowel',ui("Ara söz ünlüleri","Aside vowels"),-60,200,0,'%',ui("Açan ve kapatan virgülden önceki ünlülere ayrı oran seçilir. Sessizlik eklenmez. 0–0 virgül ayarını kullanır.","Draw independently for the last vowel before each of the two commas. No added silence. Two zeros inherit the comma rule.")],
+['asidePitch',ui("Ara söz perdesi","Aside pitch"),-6,6,0,' st',ui("Her ara söz için bu aralıktan tek bir perde farkı seçilir. Yalnızca içerideki sesli bölüm kayar.","One interval per detected English aside, applied to its voiced frames only.")],
+...articulationRanges.map(k=>[k+'Max',k,k==='asidePitch'?-6:-60,k==='asidePitch'?6:200,0,k==='asidePitch'?' st':'%']),
 ['vowel',ui("Ünlülerin süresi","Vowel length"),-60,200,0,'%',ui("%0 modelin süresini korur. +%100 iki, +%200 üç katına çıkarır. Eksi değer kısaltır. Süre 25 ms adımlara yuvarlanır, en az 25 ms kalır.","0% keeps timing. +100% doubles it and +200% triples it. Durations use 25 ms steps with a 25 ms minimum.")]]],
 [ui("Füzyon","Fusion"),ui("Sesin ritmi ve tınısı","Rhythm and timbre"),ui("Ritim kaynağı hece sürelerini ve tonlamayı yönlendirir. Alttaki yüzdeler yalnızca tınıyı karıştırır.","The rhythm donor sets timing and intonation. Weights below mix only timbre."),[],[]],
 [ui("Titreşim","Vibration"),ui("Makine tonu nasıl izlesin?","How should the machine follow pitch?"),ui("Yeşil çizgi makinenin perdesi. Tonu kaydırdığında kelimeler ve ana ses yerinde kalır.","The green trace is machine pitch. Moving it leaves the original words in place."),[
@@ -237,6 +248,7 @@ function weightsOf(v,voice){
 }
 function effective(design,values,off){
  let d={questionScope:base.questionScope,...design,trimTail:0},p=values.slice()
+ for(const k of articulationRanges)d[k+'Max']??=d[k]??0
  for(let i of off){
   if(!order.includes(i))continue
   for(let k of keyset(i)){
@@ -249,7 +261,7 @@ function effective(design,values,off){
  }
  return {design:d,values:p}
 }
-return {voices,groups,buildGroups,base,baseMix,keyset,order,solo,weightsOf,effective}
+return {voices,groups,buildGroups,articulationRanges,base,baseMix,keyset,order,solo,weightsOf,effective}
 })()
 
 if(typeof module!=='undefined')module.exports={MeltLayers,makePlan,pairs,repeatChance}

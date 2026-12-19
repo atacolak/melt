@@ -187,8 +187,8 @@ const Inbox=(()=>{
  function draft(id,item,back){
   const {text,profile,sender,voice}=item
   const {lex={},quote=profile.language==='tr'?'pause':'literal',numbers='auto'}=profile
-  reading={text,id,sender,voice,back,options:{lex,quote,numbers}}
-  return {...profile,current:'',draftName:profile.name,flow:'next',part:0}
+  reading={text,id,sender,voice,profile,back,options:{lex,quote,numbers}}
+  return {...pendingProfile('voice',voice,profile),current:'',draftName:profile.name,flow:'next',part:0}
  }
  function installReading(id,item,back){
   pause();discardNext();rehydrate=null;mode='b';reference=null;otherDraft=null
@@ -200,7 +200,7 @@ const Inbox=(()=>{
   reading=saved.reading;mode=saved.mode;reference=saved.reference;otherDraft=saved.otherDraft
   tab=saved.tab;page=saved.page;flow=saved.flow;speed=saved.speed
   loaded=null;passages=[];rehydrate=saved
-  apply(saved);$('reference').value=saved.ref
+  apply(saved.current?{...saved,...pendingProfile('profile',saved.current,JSON.parse(localStorage.land8||'{}')[saved.current])}:saved);$('reference').value=saved.ref
   switchPart(Math.min(saved.part,passages.length-1));paint()
  }
  function skip(){

@@ -177,7 +177,7 @@ def run(req):
  options=dict(quote=req.get('quote','literal'),numbers=req.get('numbers','auto'),lex=lex)
  asides=[]
  detect=lang=='en' and (req.get('preview') or isinstance(req.get('design'),dict) and
-         any(req['design'].get(k) for k in ('asideGap','asideTone')))
+         any(req['design'].get(k) for k in ('asideGap','asideTone','asideVowel','asideVowelMax','asidePitch','asidePitchMax')))
  if lang=='tr':spoken,words,notes,norm,g2p=turkish.compile_tr(s,base=engine=='kokoro',**options)
  else:spoken,words,notes,norm,g2p=compile_text(s,asides=asides if detect else None,**options)
  events=[]

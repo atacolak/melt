@@ -29,7 +29,25 @@ Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text fil
 
 English prose expands common shorthand before phonemization. For example, `btw`, `ngl`, `tbh` and `tbf` become “by the way”, “not gonna lie”, “to be honest” and “to be fair”. See [chat_en.py](chat_en.py) for the vocabulary and lowercase-only forms. Some informal expansions include profanity. A local pronunciation or spelling takes precedence. Inline code, paths, usernames and URLs are excluded from this expansion. Unknown abbreviations follow the normal English front end.
 
-To try an aside, enable **Pauses → Presets → Asides** and enter `The result is, tbh, surprising.` The preset resets this layer, offsets the two commas by +75 ms each and shifts the inserted phrase by −2 semitones. For a custom design, adjust **Aside gap** and **Aside pitch** directly. Both default to zero. The English parser looks for discourse markers, interjections and inserted clauses between commas within one synthesis passage. Click a detected span to audition it. This heuristic can miss unusual phrasing and cannot infer sarcasm.
+Use **Articulation → Presets → Asides** with `The result is, tbh, surprising.` It varies the final vowel before both commas independently (+35 to +80%) and lowers each detected aside by 1–3 semitones. This works with Pauses off. English detection uses discourse markers and short inserted clauses within a single synthesis passage. It may miss uncommon phrasing. Click a detected aside or vowel to audition it. On a voice that already stretches stressed vowels, try **Long asides** (+80 to +135%) to make the difference clearer.
+
+### Direct vowel holds
+
+| Control | What Kokoro changes before decoding |
+| --- | --- |
+| Vowel selection and Vowel length | A range for stressed, first, last, all or one chosen vowel. Two equal endpoints give the old fixed amount. |
+| Before a comma | The final vowel preceding a comma, semicolon or colon. |
+| Number list | The last vowel before a comma in a recognized numeric series. |
+| Sentence ending | The last vowel before a full stop, exclamation or question mark. |
+| Aside vowels and Aside pitch | Two independent vowel duration draws at the boundaries and one pitch shift inside the aside. |
+
+Percentages scale the planned vowel duration, after speed changes. A 100 ms vowel with a 50% lift lasts 150 ms. The duration grid is 25 ms, so distinct draws can result in the same duration. The narrower context wins. For instance, a number list overrides a comma, which overrides the general vowel setting. A 0–0 context range inherits the broader setting. **New take** redraws these values and also changes other seeded effects. Identical text and seed give repeatable draws.
+
+The previous final-vowel stretch and fixed aside settings remain under **Pauses → Legacy vowel and aside controls**. A matching vowel range replaces the old final-vowel stretch at that boundary. An active aside-vowel range also replaces the old fixed extra aside gap. Ordinary punctuation settings still apply if you enable Pauses.
+
+### Keep edits while listening
+
+Unsaved changes persist for the lifetime of the tab. The editor keeps working copies for named characters and separate copies for received voice IDs. For the same published voice, new messages reuse the listener's edits regardless of sender. A newly published snapshot takes precedence over a stale draft. Return to the script to resume the editor. Reset restores the baseline. Save explicitly if the changes should survive closing the tab.
 
 ### Shape a question
 
@@ -153,6 +171,7 @@ node test-repeat.cjs
 .venv/bin/python test-release.py
 .venv/bin/python test-questions.py
 .venv/bin/python test-chat.py
+.venv/bin/python test-articulation.py
 .venv/bin/python test-ceiling.py
 .venv/bin/python test-api.py
 ```

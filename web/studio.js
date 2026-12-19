@@ -207,7 +207,9 @@ function list(){
 }
 const layerMixKeys=new Set(order.flatMap(i=>keyset(i).filter(k=>codec.test(k)).map(k=>+k.slice(1))))
 function changedLayers(){
- let saved=current&&JSON.parse(localStorage.land8||'{}')[current]||{},diff=new Set()
+ let saved=current?JSON.parse(localStorage.land8||'{}')[current]:reading?.profile
+ saved=saved||{}
+ let diff=new Set()
  for(let i of order){
   if(muted.has(i)!==(saved.muted||[]).includes(i)||!same(layerValues(i),layerValues(i,saved)))diff.add(i)
  }
@@ -289,7 +291,7 @@ function summary(){
   [ui("Pasaj","Passage"),ui("Cümle","Sentence"),ui("Grup","Group"),ui("Kelime","Word"),ui("Hece","Syllable"),ui("Basamak","Step")][cfg.scope]+' · %'+cfg.span,
   cfg.inertia+' ms · %'+cfg.carry,
   ui("Hız %","%")+cfg.rate+' · '+(cfg.comma>0?'+':'')+cfg.comma+' ms',
-  ui("Ünlü ","Vowel ")+(cfg.vowel>0?'+':'')+cfg.vowel+'%',
+  ui("Ünlü ","Vowel ")+cfg.vowel+(cfg.vowelMax===cfg.vowel?'':'–'+cfg.vowelMax)+'%',
   $('voice').value+' · '+weights.filter(Boolean).length+ui(" ses"," voices"),
   !mix[11]?ui("Pay sıfır","Zero mix"):('%'+mix[11]+' · '+(cfg.autoOsc?ui("Takip","Follow"):cfg.root+' Hz')),
   '',mix[86]?ui("Kapalı","Off"):mix[87]+'–'+mix[35]+ui(" tur · "," loops \u00b7 ")+(mix[4]+'').replace('.',',')+ui(" sn"," s"),
@@ -304,9 +306,9 @@ function summary(){
  $('b').setAttribute('aria-pressed',String(mode==='b'))
  $('refGroup').classList.toggle('active',mode==='a')
  $('a').classList.toggle('on',mode==='a');$('b').classList.toggle('on',mode==='b')
- $('clear').hidden=!current;$('reset').disabled=!current||!two
+ $('clear').hidden=!current&&!reading?.profile;$('reset').disabled=(!current&&!reading?.profile)||!two
 
- $('clear').title=groups[tab][0]+ui(" ayarlarını "," settings from ")+current+ui(" kaydından getir"," profile")
+ $('clear').title=groups[tab][0]+ui(" ayarlarını "," settings from ")+(current||draftName)+ui(" kaydından getir"," profile")
  $('copy').hidden=!current
  $('editor').classList.toggle('preview',mode!=='b')
  $('monitor').classList.toggle('bypassed',muted.has(tab)||mode==='a')
@@ -368,8 +370,12 @@ function addHint(el,help,mini){
  el.onpointerleave=el.onfocusout=()=>context()
  return el
 }
+function vowelRange(key){
+ const [,label,min,max,,unit,help]=groups[3][4].find(row=>row[0]===key)
+ return [key+'Max',label,min,max,unit.trim(),help]
+}
 function intervalField(key,mini){
- let [top,label,min,max,unit,help]=ranges[key],pre=mini?'q':'f'
+ let [top,label,min,max,unit,help]=ranges[key]||vowelRange(key),pre=mini?'q':'f'
  let field=node('div','','field bounds'),track=node('div','','dualbar')
  let pair=node('div','','pairnums'),inputs=[]
  field.append(node('span',label),track,pair)
@@ -676,6 +682,31 @@ function arrangeFields(){
   if(bank.children.length>1)pair.append(bank)
  }
  area.prepend(pair)
+ if(tab===2){
+  const old=node('details','','oldPauses')
+  const values=['lengthen','asideGap','asideTone'].filter(key=>rows.has(key))
+  old.open=values.some(k=>cfg[k])
+  old.append(node('summary',ui('Önceki süre ve ara söz ayarları','Legacy vowel and aside controls')))
+  old.append(node('small',ui('Söyleyiş katmanındaki özel ünlü aralığı, aynı sınırdaki eski uzatma ve ara söz boşluğunun yerini alır.','A context range under Articulation takes precedence over the matching legacy stretch or aside gap.')))
+  for(const k of values)old.append(rows.get(k))
+  area.append(old)
+ }
+ if(tab===3){
+  const box=node('div','','banks questions')
+  for(const [title,...keys] of [[ui('Son ünlü','Final vowel'),'commaVowel','endVowel','listVowel'],[ui('Ara söz','Asides'),'asideVowel','asidePitch']]){
+   const side=node('div','','bank')
+   side.append(node('h3',title))
+   for(const key of keys)if(rows.has(key))side.append(rows.get(key))
+   if(side.children.length>1)box.append(side)
+  }
+  if(isTR())box.style.gridTemplateColumns='1fr'
+  area.append(box)
+  const line=node('div','','row gestureRule')
+  const redraw=button(ui('Yeni yorum','New take'),()=>$('retake').click())
+  redraw.title=ui('Yeni yorum tüm rastgele seçimleri yeniler.','New take redraws all random choices.')
+  line.append(node('small',ui('0–0 üstteki ayarı devralır. Her ünlüye tek oran uygulanır.','0–0 inherits the parent rule. Each vowel uses one range.')),redraw)
+  area.append(line)
+ }
  if(tab===0){
   const bank=node('div','','banks questions')
   for(const [title,...keys] of [[ui('Sorular','Questions'),'questionScope','questionChance'],[ui('Hareket','Contour'),'questionShape','questionLift','questionMs']]){
@@ -728,6 +759,7 @@ function panel(){
  if(tab===5){controls=[];oscillatorEditor()}
  for(let [key,title,min,max,d,unit,help,step] of controls){
   if(['jump','jumpMax','stepChance','stepSeed'].includes(key)&&cfg.scope!==5)continue
+  if(tab===3&&key.endsWith('Max'))continue
   if(isTR()&&key.startsWith('aside'))continue
   if(key.startsWith('question')&&key!=='questionScope'&&!cfg.questionScope)continue
   if(key==='pitchCeiling'&&!cfg.limitPitch)continue
@@ -741,7 +773,7 @@ function panel(){
 }
 function makeField([key,title,min,max,d,unit,help,step],mini=false){
   if(key==='detail'){let el=precisionField();el.dataset.key=key;return addHint(el,help,mini)}
-  if(ranges[key]){let el=intervalField(key,mini);el.dataset.key=key;return el}
+  if(ranges[key]||MeltLayers.articulationRanges.includes(key)){let el=intervalField(key,mini);el.dataset.key=key;return el}
   let short={scope:ui("Merkez","Centre"),n:ui("Seviye hareketi","Level motion"),p91:ui("Nadirlik etkisi","Rarity influence")}
   let field=node('div','','field'),label=node('span',short[key]||title)
   field.dataset.key=key;field.append(label)
@@ -852,10 +884,27 @@ function detailStatus(){
   }
  }else if(cfg.scope===5&&!muted.has(0))edges.append(node('small',ui("Bu pasajda ","This passage has ")+(T.eligible||0)+ui(" uygun kelime, 0 basamak."," eligible words, 0 steps.")))
  }
- if(tab===2&&!muted.has(2))for(const [a,b,name] of (T.asides||[]).slice(0,4)){
+ if((tab===3&&!muted.has(3)||tab===2&&!muted.has(2)))for(const [a,b,name,shift] of (T.asides||[]).slice(0,4)){
   const play=button('▶ '+name,()=>listenHere(a/80))
+  if(shift)play.append(node('span',(shift>0?'+':'')+shift+' st'))
   play.title=ui('Ara sözü dinle','Listen to the aside')
   edges.append(play)
+ }
+ if(tab===3&&!muted.has(3)){
+  const choices=(T.vowels||[]).filter(([a,,key])=>key!=='vowel'&&(!selection||a/80>=selection[0]&&a/80<=selection[1]))
+  if(choices.length){
+   const line=node('div','','timingStrip')
+   for(const [frame,c,key,pct,from,to] of choices.slice(0,6)){
+    const label=timingLabel({at:frame/80,c})
+    const play=button('',()=>listenHere(frame/80))
+    const source=groups[3][4].find(r=>r[0]===key)?.[1]||key
+    play.title=source+' · '+label
+    play.append(node('strong','▶ '+label),node('code',from+' → '+to+' ms · '+(pct>0?'+':'')+Math.round(pct)+'%'))
+    line.append(play)
+   }
+   edges.append(line)
+   return
+  }
  }
  if((tab===2||tab===3)&&!muted.has(tab)&&loaded.edits?.length){
   const picks=[],seen=new Set()
@@ -902,10 +951,35 @@ function detailStatus(){
 }
 
 function snapshot(){return {...speechOptions(),voice:$('voice').value,values:mix.slice(),style:0,seed,restricted,phones:[...phones],muted:order.filter(i=>muted.has(i)),synthesis:{...cfg,weights:cfg.weights.slice()}}}
-function persist(){if(reading)return;sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
+// Only audio controls belong to a working copy. Never carry text, sender,
+// playback position or a queue id from one reading into the next.
+const draftKey=(kind,id)=>'melt.work.'+kind+'.'+id
+function pendingProfile(kind,id,original){
+ if(!id||!original)return original
+ const key=draftKey(kind,id)
+ try{
+  const cached=JSON.parse(sessionStorage.getItem(key))
+  if(cached&&same(cached.original,original))return {...original,...cached.controls}
+ }catch{}
+ return original
+}
+function rememberControls(){
+ const incoming=!current&&reading?.id&&reading.profile&&draftName===reading.profile.name
+ const original=current?JSON.parse(localStorage.land8||'{}')[current]:incoming?reading.profile:null
+ if(!original||MeltSpeech.mode(original)!==speechKey)return
+ const key=draftKey(current?'profile':'voice',current||reading.voice)
+ if(!two){sessionStorage.removeItem(key);return}
+ const controls={...snapshot(),chosen:{...chosen},two:true,pitchBefore04}
+ sessionStorage.setItem(key,JSON.stringify({original,controls}))
+}
+function persist(){
+ rememberControls()
+ if(reading)return
+ sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
 window.addEventListener('pagehide',()=>{if(passages.length)persist()})
 function unpack(s){
  let cfg={...base,...s.synthesis}
+ for(const k of MeltLayers.articulationRanges)if(s.synthesis?.[k+'Max']==null)cfg[k+'Max']=cfg[k]
  cfg.weights=MeltSpeech.weights(cfg,s.voice,speechKey)
  for(let k of ['other','third','color','blend','trimTail'])delete cfg[k]
  if(s.synthesis?.jumpMax==null)cfg.jumpMax=cfg.jump
@@ -1027,8 +1101,9 @@ async function setup(){
    if(queued?.part===id)adopt(queued,p,true)
    else return
   }
+  // A position update can already be in flight when Stop resets the playhead.
+  if(!playing)return
   if(ended){
-   if(!playing)return
    if(canChain()){
     waitEnd=true
     if(queued)adopt(queued,0,false)
@@ -1044,7 +1119,7 @@ async function setup(){
 // remain local to each request. Cached records are never shifted in place.
 function joinTakes(takes,id,hash){
  let x=ctx.createBuffer(2,takes.reduce((n,t)=>n+t.x.length,0),ctx.sampleRate),m=[],offset=0
- let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],questions:[],asides:[],cuts:[],joins:[],breaks:[],release:[]}
+ let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],questions:[],asides:[],vowels:[],cuts:[],joins:[],breaks:[],release:[]}
  let meta={...takes[0].m[0][11],trace:tr,render:0,phonemes:''}
  for(let src of takes){
   let t=src.tr,ms=1000*offset/ctx.sampleRate,frame=tr.f?.length||0
@@ -1057,7 +1132,7 @@ function joinTakes(takes,id,hash){
   }
   meta.phonemes+=src.m[0][11].phonemes;meta.render+=src.m[0][11].render
   for(let k of ['base','target','f','preLimit','osc','n','before','raw','ticks','asr0','asr'])if(t[k])(tr[k]??=[]).push(...t[k])
-  for(let [key,n] of [['groups',2],['steps',4],['landings',2],['questions',2],['asides',2],['release',2]])for(let values of t[key]||[])tr[key].push(values.map((v,i)=>i<n?v+frame:v))
+  for(let [key,n] of [['vowels',1],['groups',2],['steps',4],['landings',2],['questions',2],['asides',2],['release',2]])for(let values of t[key]||[])tr[key].push(values.map((v,i)=>i<n?v+frame:v))
   tr.oscLimited+=t.oscLimited||0
   tr.eligible+=t.eligible||0
   if(t.cutMs!=null)tr.cuts.push([ms+t.cutMs,ms+1000*src.x.duration])
@@ -1322,16 +1397,18 @@ function renderRecipes(examples){
  label.onclick=()=>{box.hidden=!box.hidden;sync()};sync()
  let tip=node('small','','recipeTip')
  for(let [name,obj] of examples){
-  if(isTR()&&obj.asideGap)continue
+  if(isTR()&&obj.asideVowel)continue
   let index=tab,reset=[0,1,2,6,7].includes(index)
   let values=reset?Object.fromEntries(keyset(index).map(k=>[k,initial(k)])):{}
   Object.assign(values,obj)
   if(index===7)values.p91=mix[91]
-  let desc=()=>Object.entries(values).filter(([k,v])=>v!==get(k)).map(([k,v])=>{
+  let desc=()=>Object.entries(values).filter(([k,v])=>v!==get(k)||index===3&&MeltLayers.articulationRanges.includes(k)&&values[k+'Max']!==get(k+'Max')).map(([k,v])=>{
    let row=groups[index][4].find(r=>r[0]===k)
    if(!row)return k+' '+v
+   if(index===3&&k.endsWith('Max'))return ''
+   if(index===3&&MeltLayers.articulationRanges.includes(k))return row[1]+' '+v+'–'+(values[k+'Max']??v)+row[5]
    return row[1]+' '+(Array.isArray(row[2])?row[2][v]:v+row[5])
-  }).join(' · ')||ui("Bu değerler zaten açık.","These values are already active.")
+  }).filter(Boolean).join(' · ')||ui("Bu değerler zaten açık.","These values are already active.")
   let b=button(name,()=>{
    let before=layerValues(index)
    if(reset)neutral(index)
@@ -1405,6 +1482,10 @@ function report(){
  if(tab===2&&!isTR()&&!muted.has(2)&&(cfg.asideTone||cfg.asideGap)){
   const n=loaded.tr.asides?.length||0
   note+=' · '+n+ui(' ara söz',n===1?' aside':' asides')
+ }
+ if(tab===3&&!muted.has(3)){
+  const count=loaded.tr.vowels?.filter(e=>e[2]!=='vowel').length||0
+  if(count)note+=ui(' · bağlama göre ',' · contextual vowels ')+count
  }
  if(tab===4)note=$('voice').value+ui(" ritmi · "," rhythm \u00b7 ")+cfg.weights.filter(Boolean).length+ui(" tını kaynağı"," timbre sources")
  if(tab===5||tab===6)note=settings()[11]===0?ui("Makine payı sıfır. Bu kanal kapalı.","Machine mix is zero. This channel is silent."):cfg.breath===100?ui("Hava kaynağı açık · perde hedefi taşıyıcıya uygulanmaz.","Air source active · pitch target retained"):ui('Makine kanalını %'+settings()[11]+' oranında duyuyorsun.','Machine mix · '+settings()[11]+'%')
@@ -1719,6 +1800,7 @@ function layerBank(i){
   }
   if(i===4)row.value={weights:MeltSpeech.weights(row.value,row.value.voice,speechKey),trShift:row.value.trShift??0,trRhythm:row.value.trRhythm??0,trDecoder:row.value.trDecoder??0,voice:row.value.voice}
   if(i===0){delete row.value.trimTail;row.value.limitPitch??=0;row.value.pitchCeiling??=230;for(let k of keyset(0))if(k.startsWith('question'))row.value[k]??=initial(k)}
+  if(i===3)for(const k of MeltLayers.articulationRanges){row.value[k]??=0;row.value[k+'Max']??=row.value[k]}
   if(i===2){row.value.asideGap??=0;row.value.asideTone??=0}
   if(i===7)row.value.p91??=0
   if(i===5)row.value=Object.fromEntries(keyset(5).map(k=>[k,row.value[k]??initial(k)]))
@@ -1812,7 +1894,7 @@ $('layerUpdate').onclick=()=>saveLayer(tab,$('layerPick').value,true)
 $('layerRevert').onclick=()=>loadLayer($('layerPick').value)
 window.addEventListener('storage',e=>{if(e.key===layerKey(tab))syncLayer()})
 function restoreSaved(layer){
- let saved=JSON.parse(localStorage.land8||'{}')[current]
+ let saved=current?JSON.parse(localStorage.land8||'{}')[current]:reading?.profile
  if(!saved)return
  let prior=captureDraft()
  function replace(s){
@@ -1828,7 +1910,7 @@ function restoreSaved(layer){
   }
   persist();request(0)
  }
- replace({...saved,current})
+ replace({...saved,current,draftName})
  undoable(layer==null?ui("Profil","Profile"):groups[layer][0],()=>replace(prior))
 }
 $('clear').onclick=()=>restoreSaved(tab)
@@ -1841,8 +1923,9 @@ $('profiles').onchange=()=>{
  if(restoreOffer){restoreOffer=null;$('fresh').hidden=true;sessionStorage.removeItem('meltUndo18');$('offer').hidden=true;offer=null}
  let id=$('profiles').value,profiles=JSON.parse(localStorage.land8||'{}')
  let prior=captureDraft()
+ rememberControls()
  otherDraft=null;mode='b';reference=null;muted.clear()
- apply({...profiles[id],current:id})
+ apply({...pendingProfile('profile',id,profiles[id]),current:id})
  if(id==='Serona · Relay 01'&&profiles.Serona&&!$('reference').value)$('reference').value='Serona'
  if(prior.two)undoable(ui("Önceki taslak","Previous draft"),()=>showDraft(prior))
  persist();request(0)
@@ -1882,6 +1965,7 @@ function moveProfile(from,to,expected){
  localStorage.land8=JSON.stringify(next)
  if(from==='Serona')localStorage.meltStarter29='1'
  if($('reference').value===from)$('reference').selectedOptions[0].value=to
+ sessionStorage.removeItem(draftKey('profile',from))
  if(current===from)current=to
  if(otherDraft?.current===from)otherDraft.current=to
  list();summary();persist()
@@ -1892,6 +1976,7 @@ function writeProfile(name){
  let previous=profiles[name],value=snapshot()
  profiles[name]=value
  try{localStorage.land8=JSON.stringify(profiles)}catch(e){error(ui("Kayıt yazılamadı · ","Save failed · ")+e.message);return}
+ sessionStorage.removeItem(draftKey('profile',name))
  current=name;draftName='';two=false;persist();list();summary();$('savebox').close()
  $('undo').hidden=true
  if(previous)undoable(ui("Üzerine yazıldı","Overwritten"),()=>{
@@ -2052,7 +2137,7 @@ async function boot(){
 
  if(!handoff&&query.has('profile')){
   const name=query.get('profile'),db=JSON.parse(localStorage.land8||'{}')
-  if(Object.hasOwn(db,name))s={...db[name],current:name}
+  if(Object.hasOwn(db,name))s={...pendingProfile('profile',name,db[name]),current:name}
  }
  if(!Object.keys(s).length){
   const db=JSON.parse(localStorage.land8||'{}')
