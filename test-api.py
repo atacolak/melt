@@ -45,6 +45,10 @@ def run():
             # A handoff needs no model and must preserve newlines and the exact voice.
             source = 'Signal received.\n' + 'The next sentence. ' * 100
             cli = [sys.executable, str(server.ROOT/'melt-tts'), '--url', root+'/v1/audio/speech']
+            for flag in ['--voices','--list-voices','--characters','--list-characters']:
+                listing = subprocess.check_output(cli+[flag],input='do not speak',text=True)
+                assert 'serona' in listing and 'Kokoro'.lower() in listing and 'Serona' in listing
+            assert server.worker is None
             url = subprocess.check_output(cli + ['--web'], input=source, text=True).strip()
             token = json.loads(call('/v1/readings')[0])['id']
             assert url == root + '/?read=' + token
@@ -74,7 +78,7 @@ def run():
             call('/v1/readings',{'input':'One too many'},expected=422)
             assert json.loads(call('/v1/readings')[0])['items'][0]['id']==second
             assert server.worker is None
-            install = dict(id='studio-check',profile=voice)
+            install = dict(id='studio-check',profile=dict(voice,lex={'demo':'private'}))
             call('/v1/voices',install,expected=403)
             call('/v1/voices',dict(id='../oops',profile=voice),origin=True,expected=422)
             rev = json.loads(call('/v1/voices',install,origin=True)[0])['revision']
@@ -82,6 +86,8 @@ def run():
             call('/v1/voices',dict(install,revision=rev),origin=True)
             voices = json.loads(call('/v1/voices')[0])['voices']
             assert {v['id'] for v in voices}=={'serona','studio-check'}
+            assert json.loads(subprocess.check_output(cli+['--voices','--json']))['voices']==voices
+            assert 'lex' not in json.loads(call('/library.json')[0])['published']['studio-check']
             body = dict(voice='studio-check',model='melt',input='Signal received. All systems are online.',response_format='wav')
             call('/v1/audio/speech',dict(body,voice='missing'),expected=422)
             call('/v1/audio/speech',dict(body,stream=True),expected=422)
@@ -92,7 +98,8 @@ def run():
             output = server.DATA/'test.wav'
             output.write_bytes(b'previous')
             failed = subprocess.run(cli + ['--voice','missing','-o',str(output),'Signal received.'],capture_output=True)
-            assert failed.returncode and output.read_bytes() == b'previous'
+            assert failed.returncode and b'melt-tts --voices' in failed.stderr and output.read_bytes() == b'previous'
+            assert subprocess.run(cli+['--voices','-o',str(output)],capture_output=True).returncode and output.read_bytes()==b'previous'
             subprocess.run(cli + ['--voice','serona','-o',str(output),'Signal received.'],check=True)
             with wave.open(str(output)) as w:
                 assert w.getframerate()==24000 and w.getnframes()>0

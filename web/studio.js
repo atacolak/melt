@@ -110,7 +110,7 @@ function fillPassages(){
  if(!loaded){$('phrase').textContent=passages[part]?.text||'';$('time').textContent='…';$('groupSpan').textContent='';$('report').textContent=''}
 }
 function captureDraft(){
- return {...snapshot(),part,current,two,draftName,chosen:{...chosen},pitchBefore04}
+ return {...snapshot(),part,current,two,draftName,publishedId,chosen:{...chosen},pitchBefore04}
 }
 function showDraft(s){
  mode='b';reference=null;rehydrate=null
@@ -198,8 +198,30 @@ function trSummary(){
 
 function list(){
  let db=JSON.parse(localStorage.land8||'{}'),names=Object.keys(db)
- $('profiles').replaceChildren(new Option(draftName?draftName+ui(' · taslak',' · draft'):ui('Yeni tasarım','New design'),''),...names.map(n=>new Option(n+(db[n].language==='tr'&&!n.endsWith(' · TR')?' · TR':''),n)))
- $('profiles').value=current
+ const profilePicker=$('profiles')
+ const option=(name,value,dirty)=>{
+  const o=new Option(name+(dirty?ui(' · taslak',' · draft'):''),value)
+  o.dataset.label=name
+  return o
+ }
+ const blank=!current&&!publishedId&&draftName?draftName:reading?.profile?.name||ui('Yeni tasarım','New design')
+ const scratch=reading?.id?pendingProfile('voice',reading.voice,reading.profile):pendingProfile('new','blank',{})
+ profilePicker.replaceChildren(option(blank,'',!!scratch?.two))
+ for(const n of names){
+  const title=n+(db[n].language==='tr'&&!n.endsWith(' · TR')?' · TR':'')
+  profilePicker.add(option(title,n,pendingProfile('profile',n,db[n]).two))
+ }
+ const api=document.createElement('optgroup')
+ api.label=ui('API sesleri','API voices')
+ for(const [id,p] of Object.entries(installed())){
+  if(p.language==='tr'&&!MeltSpeech.library.tr.length)continue
+  const o=option(p.name+' · API',id,pendingProfile('api',id,p).two)
+  o.dataset.voice=id;api.append(o)
+  if(id===publishedId)o.selected=true
+  o.title=id
+ }
+ if(api.children.length)profilePicker.append(api)
+ if(!publishedId)profilePicker.value=current
  $('renameProfile').disabled=!current
  names=names.filter(n=>(db[n].language||'en')===speechOptions().language)
  let picker=$('reference'),prev=picker.value
@@ -208,7 +230,7 @@ function list(){
 }
 const layerMixKeys=new Set(order.flatMap(i=>keyset(i).filter(k=>codec.test(k)).map(k=>+k.slice(1))))
 function changedLayers(){
- let saved=current?JSON.parse(localStorage.land8||'{}')[current]:reading?.profile
+ let saved=savedDesign()
  saved=saved||{}
  let diff=new Set()
  for(let i of order){
@@ -307,7 +329,7 @@ function summary(){
  $('b').setAttribute('aria-pressed',String(mode==='b'))
  $('refGroup').classList.toggle('active',mode==='a')
  $('a').classList.toggle('on',mode==='a');$('b').classList.toggle('on',mode==='b')
- $('clear').hidden=!current&&!reading?.profile;$('reset').disabled=(!current&&!reading?.profile)||!two
+ $('clear').hidden=!savedDesign();$('reset').disabled=$('clear').hidden||!two
 
  $('clear').title=groups[tab][0]+ui(" ayarlarını "," settings from ")+(current||draftName)+ui(" kaydından getir"," profile")
  $('copy').hidden=!current
@@ -315,7 +337,7 @@ function summary(){
  $('monitor').classList.toggle('bypassed',muted.has(tab)||mode==='a')
  $('domain').title=ui("Sürgüler her zaman B tasarımını düzenler","Sliders always edit B.")
  $('loop').hidden=!selection;$('flow').value=flow;$('speed').value=String(speed)
- $('save').textContent=current&&!two?ui("Kaydedildi","Saved"):ui("Kaydet","Save")+(two?' •':'')
+ $('save').textContent=publishedId?ui('Farklı kaydet','Save as'):current&&!two?ui("Kaydedildi","Saved"):ui("Kaydet","Save")+(two?' •':'')
  $('save').disabled=!!current&&!two
  $('save').title=current?'“'+current+ui("” üzerine kaydet · Ctrl+S","” · overwrite · Ctrl+S"):ui("Yeni profil kaydet · Ctrl+S","Save new profile · Ctrl+S")
  $('blendInfo').textContent=label
@@ -978,31 +1000,110 @@ function detailStatus(){
 }
 
 function snapshot(){return {...speechOptions(),voice:$('voice').value,values:mix.slice(),style:0,seed,restricted,phones:[...phones],muted:order.filter(i=>muted.has(i)),synthesis:{...cfg,weights:cfg.weights.slice()}}}
-// Only audio controls belong to a working copy. Never carry text, sender,
-// playback position or a queue id from one reading into the next.
+// A working copy contains controls only. Named drafts survive closing the
+// studio. Incoming messages and unnamed trials stay local to this tab.
 const draftKey=(kind,id)=>'melt.work.'+kind+'.'+id
+const draftStore=kind=>kind==='profile'?localStorage:sessionStorage
+let publishedId=''
+const installed=()=>MeltSpeech.library?.published||{}
+function savedDesign(){
+ if(current)return JSON.parse(localStorage.land8||'{}')[current]
+ return publishedId?installed()[publishedId]:reading?.profile
+}
 function pendingProfile(kind,id,original){
  if(!id||!original)return original
  const key=draftKey(kind,id)
  try{
-  const cached=JSON.parse(sessionStorage.getItem(key))
+  const cached=JSON.parse(draftStore(kind).getItem(key)??sessionStorage.getItem(key))
   if(cached&&same(cached.original,original))return {...original,...cached.controls}
  }catch{}
  return original
 }
-function rememberControls(){
- const incoming=!current&&reading?.id&&reading.profile&&draftName===reading.profile.name
- const original=current?JSON.parse(localStorage.land8||'{}')[current]:incoming?reading.profile:null
- if(!original||MeltSpeech.mode(original)!==speechKey)return
- const key=draftKey(current?'profile':'voice',current||reading.voice)
- if(!two){sessionStorage.removeItem(key);return}
- const controls={...snapshot(),chosen:{...chosen},two:true,pitchBefore04}
- sessionStorage.setItem(key,JSON.stringify({original,controls}))
+function installedDraft(id){
+ const original=installed()[id]
+ return {...pendingProfile('api',id,original),current:'',draftName:original.name,publishedId:id}
 }
+function discardDraft(kind,id){
+ const key=draftKey(kind,id)
+ sessionStorage.removeItem(key)
+ draftStore(kind).removeItem(key)
+}
+function draftSlot(){
+ if(current)return ['profile',current]
+ if(publishedId)return ['api',publishedId]
+ if(reading?.id&&draftName===reading.profile.name)return ['voice',reading.voice]
+ return ['new',draftName||'blank']
+}
+function rememberControls(controls){
+ const [kind,id]=draftSlot()
+ const original=kind==='new'?{}:savedDesign()
+ if(!original)return
+ if(!two&&kind!=='new'){discardDraft(kind,id);return}
+ try{
+  draftStore(kind).setItem(draftKey(kind,id),JSON.stringify({original,controls:{...controls,two:true}}))
+ }catch(e){error(ui('Taslak saklanamadı. ','Draft storage failed. ')+e.message)}
+}
+
+// Record the result of an edit at the same boundary as the working copy.
+// Transport, text, inbox and saved profiles never enter the edit stack.
+const histories=new Map()
+let edits,gesture=null
+document.addEventListener('pointerdown',e=>{
+ gesture=e.target.closest('input[type=range],.dualbar')?{}:null
+},true)
+window.addEventListener('blur',()=>{gesture=null})
+for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>{gesture=null},true)
+function syncHistory(){
+ $('undoEdit').disabled=!edits?.past.length
+ $('redoEdit').disabled=!edits?.future.length
+ const option=$('profiles').selectedOptions[0]
+ if(option?.dataset.label)option.textContent=option.dataset.label+(two?ui(' · taslak',' · draft'):'')
+}
+function recordControls(){
+ const state={...snapshot(),chosen:{...chosen},pitchBefore04}
+ const slot=draftKey(...draftSlot())
+ let h=histories.get(slot)
+ if(!h||edits!==h&&!same(h.now,state)){
+  h={past:[],now:state,future:[],gesture:null}
+  histories.set(slot,h)
+  // A previously open tab may already carry edits from an older build.
+  if(current&&two&&!localStorage.getItem(slot))rememberControls(state)
+  if(histories.size>48)histories.delete(histories.keys().next().value)
+ }else if(!same(h.now,state)){
+  if(!gesture||h.gesture!==gesture){
+   h.past.push(h.now)
+   if(h.past.length>80)h.past.shift()
+  }
+  h.now=state;h.gesture=gesture;h.future=[]
+  rememberControls(state)
+ }
+ edits=h;syncHistory()
+}
+function stepEdit(redo){
+ if(!edits)return
+ const from=redo?edits.future:edits.past
+ if(!from.length)return
+ const to=redo?edits.past:edits.future
+ to.push(edits.now);edits.now=from.pop();edits.gesture=null
+ apply({...edits.now,current,draftName,publishedId})
+ rememberControls(edits.now)
+ audition()
+ if($('mixDialog').open)$('mixer').click()
+}
+$('undoEdit').onclick=()=>stepEdit(false)
+$('redoEdit').onclick=()=>stepEdit(true)
+document.addEventListener('keydown',e=>{
+ if(e.defaultPrevented||e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey))return
+ if(e.target.isContentEditable||e.target.closest('textarea,input:not([type=range]):not([type=checkbox]),dialog:not(#mixDialog)')||document.querySelector('dialog[open]:not(#mixDialog)'))return
+ const key=e.key.toLowerCase()
+ if(key!=='z'&&key!=='y')return
+ e.preventDefault()
+ if(!e.repeat)stepEdit(key==='y'||e.shiftKey)
+})
 function persist(){
- rememberControls()
+ recordControls()
  if(reading)return
- sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
+ sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,publishedId,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
 window.addEventListener('pagehide',()=>{if(passages.length)persist()})
 function unpack(s){
  let cfg={...base,...MeltLayers.migrate(s.synthesis,s.muted)}
@@ -1022,6 +1123,7 @@ function apply(s){
  $('undo').hidden=true
  const key=MeltSpeech.mode(s)
  displayModel(key);pitchBefore04=s.pitchBefore04||null
+ publishedId=s.publishedId&&Object.hasOwn(installed(),s.publishedId)?s.publishedId:''
  current=s.current||'';draftName=s.draftName||'';chosen={...s.chosen}
  muted.clear();for(let i of s.muted||[])if(order.includes(i))muted.add(i)
  ;({cfg,mix}=unpack(s))
@@ -1940,7 +2042,7 @@ $('layerUpdate').onclick=()=>saveLayer(tab,$('layerPick').value,true)
 $('layerRevert').onclick=()=>loadLayer($('layerPick').value)
 window.addEventListener('storage',e=>{if(e.key===layerKey(tab))syncLayer()})
 function restoreSaved(layer){
- let saved=current?JSON.parse(localStorage.land8||'{}')[current]:reading?.profile
+ let saved=savedDesign()
  if(!saved)return
  let prior=captureDraft()
  function replace(s){
@@ -1956,7 +2058,7 @@ function restoreSaved(layer){
   }
   persist();request(0)
  }
- replace({...saved,current,draftName})
+ replace({...saved,current,draftName,publishedId})
  undoable(layer==null?ui("Profil","Profile"):groups[layer][0],()=>replace(prior))
 }
 $('clear').onclick=()=>restoreSaved(tab)
@@ -1968,10 +2070,14 @@ $('voice').onchange=()=>{
 $('profiles').onchange=()=>{
  if(restoreOffer){restoreOffer=null;$('fresh').hidden=true;sessionStorage.removeItem('meltUndo18');$('offer').hidden=true;offer=null}
  let id=$('profiles').value,profiles=JSON.parse(localStorage.land8||'{}')
+ const published=$('profiles').selectedOptions[0]?.dataset.voice
  let prior=captureDraft()
- rememberControls()
+ persist()
  otherDraft=null;mode='b';reference=null;muted.clear()
- apply({...pendingProfile('profile',id,profiles[id]),current:id})
+ if(published)apply(installedDraft(published))
+ else if(id)apply({...pendingProfile('profile',id,profiles[id]),current:id})
+ else if(reading?.id)apply({...pendingProfile('voice',reading.voice,reading.profile),draftName:reading.profile.name})
+ else apply(pendingProfile('new','blank',{}))
  if(id==='Serona · Relay 01'&&profiles.Serona&&!$('reference').value)$('reference').value='Serona'
  if(prior.two)undoable(ui("Önceki taslak","Previous draft"),()=>showDraft(prior))
  persist();request(0)
@@ -2011,10 +2117,10 @@ function moveProfile(from,to,expected){
  localStorage.land8=JSON.stringify(next)
  if(from==='Serona')localStorage.meltStarter29='1'
  if($('reference').value===from)$('reference').selectedOptions[0].value=to
- sessionStorage.removeItem(draftKey('profile',from))
+ discardDraft('profile',from)
  if(current===from)current=to
  if(otherDraft?.current===from)otherDraft.current=to
- list();summary();persist()
+ list();summary();if(two)rememberControls({...snapshot(),chosen,pitchBefore04});persist()
 }
 function writeProfile(name){
  let profiles=JSON.parse(localStorage.land8||'{}')
@@ -2022,14 +2128,15 @@ function writeProfile(name){
  let previous=profiles[name],value=snapshot()
  profiles[name]=value
  try{localStorage.land8=JSON.stringify(profiles)}catch(e){error(ui("Kayıt yazılamadı · ","Save failed · ")+e.message);return}
- sessionStorage.removeItem(draftKey('profile',name))
- current=name;draftName='';two=false;persist();list();summary();$('savebox').close()
+ discardDraft('profile',name)
+ if(current!==name)discardDraft(...draftSlot())
+ publishedId='';current=name;draftName='';two=false;persist();list();summary();$('savebox').close()
  $('undo').hidden=true
  if(previous)undoable(ui("Üzerine yazıldı","Overwritten"),()=>{
   let db=JSON.parse(localStorage.land8||'{}')
   if(JSON.stringify(db[name])!==JSON.stringify(value)){error(ui("Kayıt başka yerde değişti. Yeni değerler korundu.","Profile changed elsewhere. Reload and try again."));return}
   db[name]=previous;localStorage.land8=JSON.stringify(db)
-  two=true;persist();summary()
+  summary();rememberControls({...snapshot(),chosen,pitchBefore04});persist()
  })
 }
 $('save').onclick=()=>current?writeProfile(current):rename()
@@ -2131,7 +2238,7 @@ $('offer').onclick=()=>{
 function startOffer(next){
  let parent=restoreOffer?{offer,prev:restoreOffer}:null
  offer=next;$('fresh').hidden=true
- restoreOffer={...snapshot(),parent,current,two,tab,mode,part,page,flow,speed,pos,zoom,left,follow,selection,chosen:{...chosen}}
+ restoreOffer={...snapshot(),parent,current,draftName,publishedId,two,tab,mode,part,page,flow,speed,pos,zoom,left,follow,selection,chosen:{...chosen}}
  sessionStorage.meltUndo18=JSON.stringify({prev:restoreOffer,offer})
  $('undo').hidden=true
 
@@ -2187,7 +2294,12 @@ async function boot(){
  }
  if(!Object.keys(s).length){
   const db=JSON.parse(localStorage.land8||'{}')
-  if(db.Serona)s={...db.Serona,current:'Serona'}
+  if(db.Serona)s={...pendingProfile('profile','Serona',db.Serona),current:'Serona'}
+ }
+ if(!handoff&&query.has('voice')){
+  const id=query.get('voice')
+  if(Object.hasOwn(installed(),id))s=installedDraft(id)
+  else error(ui('API sesi bulunamadı.','API voice not found.'))
  }
  if(query.has('part'))s.part=Math.trunc(Number(query.get('part')))||0
  if(s.language==='tr'&&!MeltSpeech.library.tr.length)s={}
@@ -2212,7 +2324,7 @@ async function boot(){
  }else if(query.get('speech')==='tr'&&!isTR()&&MeltSpeech.library.tr.length){
   $('speechModel').value='tr';$('speechModel').onchange()
  }else switchPart(limit(s.section??s.part??0,0,passages.length-1))
- if(query.has('profile')||query.has('speech')||query.has('part'))history.replaceState(null,'','/')
+ if(query.has('voice')||query.has('profile')||query.has('speech')||query.has('part'))history.replaceState(null,'','/')
  if(!reading&&!isTR()&&sessionStorage.meltUndo18&&!handoff){
   let u=JSON.parse(sessionStorage.meltUndo18);restoreOffer=u.prev;offer=u.offer
   $('offer').textContent=ui("Deneme öncesine dön","Return to draft");$('offer').hidden=false

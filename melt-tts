@@ -5,7 +5,7 @@ import os,subprocess,tempfile,threading,urllib.parse
 import json,sys,time,http.client,argparse,urllib.request,urllib.error
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument('text',nargs='*')
-cli.add_argument('--voice',default='serona',help='Voice ID from the studio API panel')
+cli.add_argument('--voice',default='serona',help='Installed voice ID. Run --voices to list them.')
 cli.add_argument('--sender',help='Display label for this browser reading, e.g. agy or omp. This label is self-reported.')
 cli.add_argument('--lang','--language',choices=['en','tr'])
 cli.add_argument('--engine',choices=['kokoro','kikiri','kikiri-nisan'],help='Defaults to Kokoro for English, Kikiri for Turkish. Nisan replaces the voice blend.')
@@ -15,7 +15,9 @@ cli.add_argument('--timing',action='store_true')
 cli.add_argument('--url',default='http://127.0.0.1:8765/v1/audio/speech')
 cli.add_argument('--trim',action='store_true',help='Trim quiet lead-in, keeping 40 ms before speech (WAV/PCM)')
 cli.add_argument('--stream',action='store_true',help='Send each completed phrase to stdout as 24 kHz mono s16le PCM. Without text, accept one utterance per stdin line.')
+cli.add_argument('--json',action='store_true',help='Print the --voices response as JSON.')
 op=cli.add_mutually_exclusive_group()
+op.add_argument('--voices','--list-voices','--characters','--list-characters',action='store_true',help='List voices published to the local API and exit. Browser-only drafts stay private.')
 op.add_argument('--web',action='store_true',help='Send up to 60,000 characters to the local player and print its one-hour link. The studio waits for Play unless live listening is enabled.')
 op.add_argument('--try',dest='trial',nargs=2,metavar=('TERM','SPELLING'),help='Audition one respelling, without saving it.')
 op.add_argument('--learn',nargs=2,metavar=('TERM','SPELLING'),help='Save an approved spelling to the shared dictionary.')
@@ -23,6 +25,9 @@ op.add_argument('--suggest',metavar='TERM',help='List candidate respellings with
 op.add_argument('--forget',metavar='TERM')
 op.add_argument('--lexicon',action='store_true')
 a=cli.parse_args()
+if a.json and not a.voices:cli.error('--json requires --voices')
+if a.voices and (a.text or a.stream or a.output or a.format or a.trim or a.sender or a.lang or a.engine or a.timing):
+ cli.error('--voices accepts only --url and --json')
 mode={k:v for k,v in dict(language=a.lang,engine=a.engine).items() if v}
 if a.sender and not a.web:cli.error('--sender requires --web')
 if a.web and (mode or a.stream or a.output or a.format or a.trim):
@@ -48,8 +53,8 @@ def trim_lead(body):
  with wave.open(result,'wb') as w:
   w.setparams((1,2,24000,0,'NONE',''));w.writeframes(raw)
  return result.getvalue()
-def request(url,data):
- req=urllib.request.Request(url,data=json.dumps({**data,**mode},ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
+def request(url,data=None):
+ req=urllib.request.Request(url) if data is None else urllib.request.Request(url,data=json.dumps({**data,**mode},ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
  try:return urllib.request.urlopen(req,timeout=180)
  except urllib.error.URLError as e:
   # Only the local workstation installation has a sibling launcher. Never
@@ -103,7 +108,18 @@ def speak(msg):
    first=False
   if a.timing:print('complete_ms',round(1000*(time.perf_counter()-t),1),file=sys.stderr)
 try:
- if a.web:
+ if a.voices:
+  if not a.url.endswith('/v1/audio/speech'):cli.error('--voices requires a MELT /v1/audio/speech URL')
+  with request(a.url.rsplit('/audio/speech',1)[0]+'/voices') as r:catalog=json.load(r)
+  if a.json:print(json.dumps(catalog,ensure_ascii=False))
+  else:
+   rows=[('ID','Name','Language','Engine')]
+   for v in catalog['voices']:
+    name=''.join(ch if ch.isprintable() else ' ' for ch in v['name'])
+    rows.append((v['id'],name,v['language'],v['engine']))
+   widths=[max(map(len,col)) for col in zip(*rows)]
+   for row in rows:print('  '.join(v.ljust(w) for v,w in zip(row,widths)).rstrip())
+ elif a.web:
   if not a.text and sys.stdin.isatty():cli.error('--web needs text or piped stdin')
   msg=' '.join(a.text) if a.text else sys.stdin.read(60001)
   if not a.url.endswith('/v1/audio/speech'):cli.error('--web requires a MELT /v1/audio/speech URL')

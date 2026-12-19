@@ -306,6 +306,7 @@ audio{width:100%;margin-top:12px;height:40px}
 #quick .value input{padding:3px 1px;font-size:11px;width:36px}
 #quick #vowel{width:auto;margin:0}
 #workbar button:not(#undo,#offer,#allOn){background:none;color:#b7c1cf;border-color:transparent}
+#workbar :is(#undoEdit,#redoEdit){font-size:17px;line-height:18px;padding:3px 6px}
 #workbar button:hover:enabled{color:var(--ink);border-color:var(--line)}
 #hits:not(:empty){border:0;margin:0 0 12px;padding:0}
 .patternRow{margin-left:auto;gap:4px}

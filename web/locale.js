@@ -10,6 +10,7 @@ function changeLanguage(toggle=true){
 changeLanguage(false)
 {
  const strings={
+ 'Geri al':'Undo','Yinele':'Redo','Geri al · Ctrl+Z':'Undo · Ctrl+Z','Yinele · Ctrl+Y':'Redo · Ctrl+Y',
  'Gönderenler':'Senders','Seçtiklerin otomatik okunur. Diğer mesajlar sırada bekler.':'Play selected senders automatically. Other messages stay in the queue.',
  'Tümü':'All','Seçtiklerim':'Selected','Gönderen adı':'Sender name','+ Ekle':'+ Add','Açılışta yeniden bağlan':'Reconnect on open','Bağlan':'Connect',
  'Metin okut':'Read aloud','▶ Sesli oku':'▶ Read aloud','Dosya aç':'Open file','Durdur ve başa dön':'Stop and rewind','Metne dön':'Back to script','Aktif dinleme':'Live listening','Atla':'Skip',

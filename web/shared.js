@@ -159,7 +159,7 @@ null, // Retired slot 2. Keep the other saved layer IDs stable.
 [ui("Bağlamı sıfırla","Clear context"),Object.fromEntries(articulationRanges.slice(1).flatMap(k=>[[k,0],[k+'Max',0]]))]],[
 ['rate',ui("Okuma hızı","Reading speed"),70,135,100,'%',ui("Konuşma seslerini değiştirir. Noktalama model süresini kullanır.","Scale speech durations independently of punctuation timing.")],
 ['commaTime',ui("Virgül","Comma"),0,300,100,'%',ui("Virgül, iki nokta veya noktalı virgül ve ardından gelen ayırıcının model süresi.","Scale the model time for a comma, colon or semicolon and its separator.")],
-['sentenceTime',ui("Cümle","Sentence"),0,300,100,'%',ui("Nokta, ünlem veya soru işaretindeki model süresini ölçekler.","Scale time at a full stop, exclamation mark or question mark.")],
+['sentenceTime',ui("Cümle","Sentence"),0,300,100,'%',ui("Modelin noktalama ve ayraç süresini ölçekler. Çok uzatınca arada ses oluşabilir.","Scale the predicted stop and separator. Large changes can introduce a voiced sound.")],
 ['numberTime',ui("Sayı dizisi","Number list"),0,300,100,'%',ui("En az üç sayılık virgüllü dizilerdeki ayırıcıları ölçekler.","Scale the separators between three or more comma-separated numbers.")],
 ['paragraphTime',ui("Paragraf","Paragraph"),0,300,100,'%',ui("Yeni satırdan önceki son noktalama için kullanılır. 100–100 cümle ayarını korur.","Scale the last punctuation before a new paragraph. 100–100 keeps sentence timing.")],
 ...timingRanges.map(k=>[k+'Max',k,0,300,100,'%']),
@@ -173,7 +173,7 @@ null, // Retired slot 2. Keep the other saved layer IDs stable.
 ['asideVowel',ui("Ara söz ünlüleri","Aside vowels"),-60,200,0,'%',ui("Açan ve kapatan virgülden önceki ünlülere ayrı oran seçilir. Sessizlik eklenmez. 0–0 virgül ayarını kullanır.","Draw independently for the last vowel before each of the two commas. No added silence. Two zeros inherit the comma rule.")],
 ['asidePitch',ui("Ara söz perdesi","Aside pitch"),-6,6,0,' st',ui("Her ara söz için bu aralıktan tek bir perde farkı seçilir. Yalnızca içerideki sesli bölüm kayar.","One interval per detected English aside, applied to its voiced frames only.")],
 ...articulationRanges.map(k=>[k+'Max',k,k==='asidePitch'?-6:-60,k==='asidePitch'?6:200,0,k==='asidePitch'?' st':'%']),
-['vowel',ui("Ünlülerin süresi","Vowel length"),-60,200,0,'%',ui("%0 modelin süresini korur. +%100 iki, +%200 üç katına çıkarır. Eksi değer kısaltır. Süre 25 ms adımlara yuvarlanır, en az 25 ms kalır.","0% keeps timing. +100% doubles it and +200% triples it. Durations use 25 ms steps with a 25 ms minimum.")]]],
+['vowel',ui("Ünlülerin süresi","Vowel length"),-60,200,0,'%',ui("%0 modelin süresini korur. −%25 kısaltır, +%75 süreyi 1,75 ile çarpar. Her ünlüye ayrı oran seçilir ve süre 25 ms adımına yuvarlanır.","0% keeps the model duration. −25% shortens it, +75% multiplies it by 1.75. Each selected vowel gets one draw, rounded to 25 ms.")]]],
 [ui("Füzyon","Fusion"),ui("Sesin ritmi ve tınısı","Rhythm and timbre"),ui("Ritim kaynağı hece sürelerini ve tonlamayı yönlendirir. Alttaki yüzdeler yalnızca tınıyı karıştırır.","The rhythm donor sets timing and intonation. Weights below mix only timbre."),[],[]],
 [ui("Titreşim","Vibration"),ui("Makine tonu nasıl izlesin?","How should the machine follow pitch?"),ui("Yeşil çizgi makinenin perdesi. Tonu kaydırdığında kelimeler ve ana ses yerinde kalır.","The green trace is machine pitch. Moving it leaves the original words in place."),[
 [ui("Tonu izle","Follow pitch"),{autoOsc:1,pull:85,oscEarly:0,oscLate:0,oscMin:0,oscMax:0,oscChance:100,oscHold:0}],

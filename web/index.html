@@ -1,5 +1,5 @@
-<!doctype html><html lang=tr><meta charset=utf-8><meta name="melt-build" content="29.8"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href="data:,"><title>MELT · Voice Studio</title>
-<link rel=stylesheet href="desk.css?v=29.8">
+<!doctype html><html lang=tr><meta charset=utf-8><meta name="melt-build" content="29.9"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href="data:,"><title>MELT · Voice Studio</title>
+<link rel=stylesheet href="desk.css?v=29.9">
 <body><header><div class=row><div class=mark><i></i><i></i><i></i><i></i><i></i></div><span class=brand>MELT</span><small>Ses stüdyosu</small><select id=speechModel aria-label="Konuşma dili ve model" title="Konuşma dili ve model">
 <option value=en>EN · Kokoro</option><option value=tr>TR · Kikiri</option><option value=tr-kokoro>TR · Kokoro</option></select><button id=readNow>Metin okut</button><div id=listenGroup><button id=listenLive disabled aria-pressed=false><i></i><span>Aktif dinleme</span></button><button id=senderPick disabled aria-haspopup=dialog aria-controls=senderDialog><span></span> ▾</button></div></div><div class=row><button id=language title="Türkçe / English">EN</button><button id=offer hidden></button><small class=profileLabel>Karakter</small><select id=profiles aria-label="Profil"></select><button id=renameProfile title="Karakter adını değiştir" aria-label="Karakter adını değiştir" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4"/></svg></button><button id=save title="Kaydet · Ctrl+S">Kaydet</button><button id=copy hidden>Farklı kaydet</button><button id=reset title="Karakterdeki tüm değişiklikleri geri al">Kayda dön</button><button id=studio>API ↗</button></div></header>
 
@@ -38,7 +38,7 @@
 <div id=phrase class=phrase></div>
 </section>
 <div id=workbar class=space>
- <div class=row><span id=runstate role=status>Hazırlanıyor…</span><small id=err role=alert></small><button id=undo hidden></button><button id=fresh hidden></button></div>
+ <div class=row><button id=undoEdit disabled aria-label="Geri al" title="Geri al · Ctrl+Z">↶</button><button id=redoEdit disabled aria-label="Yinele" title="Yinele · Ctrl+Y">↷</button><span id=runstate role=status>Hazırlanıyor…</span><small id=err role=alert></small><button id=undo hidden></button><button id=fresh hidden></button></div>
  <div class=row id=quick>  <div id=machineMix></div>
   <button id=vowel>/ɑ i u/</button>
 <button id=signal>Sinyal yolu</button><small id=previewNote></small><button id=allOn hidden>Hepsini aç</button></div>
@@ -119,5 +119,5 @@
 <dialog id=savebox><form id=saveform><h2 id=saveTitle>Karakteri yeni adla kaydet</h2><input id=name type=text aria-labelledby=saveTitle required maxlength=64 placeholder="Karakter adı"><small id=warning></small><div class=space><button type=button id=cancel>Vazgeç</button><button class=primary>Kaydet</button></div></form></dialog>
 <dialog id=aid><div class=space><h2>Tasarım sesinde üç ünlü</h2><button id=close>Kapat</button></div><p>Etkin sesle sentezlenir. Perde ve tını ayarlarını izler.</p><div class=row id=vowels><button>ɑ</button><button>i</button><button>u</button><small id=aidState></small></div></dialog>
 
-<script src="/locale.js?v=29.8"></script><script src=/engine.js?v=29.8></script><script src=/shared.js?v=29.8></script><script src="/pronounce.js?v=29.8"></script>
-<script src="spectrum.js?v=29.8"></script><script src="demo.js?v=29.8"></script><script src="controls.js?v=29.8"></script><script src="inbox.js?v=29.8"></script><script src="studio.js?v=29.8"></script></body></html>
+<script src="/locale.js?v=29.9"></script><script src=/engine.js?v=29.9></script><script src=/shared.js?v=29.9></script><script src="/pronounce.js?v=29.9"></script>
+<script src="spectrum.js?v=29.9"></script><script src="demo.js?v=29.9"></script><script src="controls.js?v=29.9"></script><script src="inbox.js?v=29.9"></script><script src="studio.js?v=29.9"></script></body></html>

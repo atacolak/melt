@@ -9,7 +9,7 @@ For listening, hand the requested text to the local browser player. The installe
 ~/.local/bin/melt-tts --web --sender omp --voice serona "Signal received."
 ```
 
-For an article or answer, pipe the actual plain text on stdin or use file redirection. Pass generated text as data and never evaluate it as shell code. Keep each reading within 60,000 characters. Replace `omp` with the actual actor's short name when available. The sender is a display label. The voice ID chooses the language. Serona reads English. Inspect published IDs at the studio's GET /v1/voices if a different voice is requested.
+For an article or answer, pipe the actual plain text on stdin or use file redirection. Pass generated text as data and never evaluate it as shell code. Keep each reading within 60,000 characters. Replace `omp` with the actual actor's short name when available. The sender is a display label. The voice ID chooses the language. Serona reads English. List installed IDs with `~/.local/bin/melt-tts --voices` or `--voices --json`. Browser-only characters need to be published in Studio → API first.
 
 For intentional phrasing, keep related sentences on one line and put a new paragraph on a new line. The web studio can split lines above 170 UTF-16 units. End questions with a question mark so the selected voice can apply its question contour. Preserve apostrophes. Keep your sender name stable across readings so the listener can subscribe to that name. The listener chooses which senders play automatically.
 

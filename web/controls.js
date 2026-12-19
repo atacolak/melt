@@ -193,7 +193,7 @@ function installAPI(){
   status.textContent=ui('Yerel sesler · ','Local voices · ')+available.map(v=>v.id).join(', ')
  }
  $('studio').onclick=async()=>{
-  field.value=(current||draftName||'voice').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'voice'
+  field.value=publishedId||(current||draftName||'voice').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'voice'
   $('deleteVoice').disabled=!current
   $('publishButton').disabled=true;dialog.showModal();update()
   try{
@@ -210,13 +210,17 @@ function installAPI(){
  const profile=()=>({...snapshot(),name:current||draftName||field.value,...scriptSettings()})
  $('publish').onsubmit=async e=>{
   e.preventDefault()
-  const prev=selected(),id=field.value
+  const prev=selected(),id=field.value,submitted=profile()
   if(prev&&!confirm(id+ui(' adlı API sesi güncellensin mi?',' · replace the current API snapshot?')))return
   $('publishButton').disabled=true
   try{
-   const r=await fetch('/v1/voices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile:profile(),revision:prev?.revision})})
+   const r=await fetch('/v1/voices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile:submitted,revision:prev?.revision})})
    const data=await r.json()
    if(!r.ok)throw Error(data.error.message)
+   const {lex,quote,numbers,...controls}=submitted
+   installed()[id]=controls
+   if(publishedId===id)discardDraft('api',id)
+   list();summary();persist()
    available=available.filter(v=>v.id!==id).concat(data)
    update();status.textContent=id+ui(' · API hazır',' · ready for API calls')
   }catch(e){status.textContent=e.message}finally{$('publishButton').disabled=false}
@@ -246,7 +250,7 @@ function installAPI(){
   if(!current||!confirm(current+ui(' tarayıcıdan silinsin mi?',' · delete from this browser?')))return
   const db=JSON.parse(localStorage.land8||'{}')
   delete db[current];localStorage.land8=JSON.stringify(db)
-  draftName=current;current='';list();summary();persist();dialog.close()
+  discardDraft('profile',current);draftName=current;current='';list();summary();persist();dialog.close()
  }
 }
 

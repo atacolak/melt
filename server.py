@@ -177,7 +177,7 @@ def read_voice(name):
  for folder in (DATA/'voices',ROOT/'voices'):
   path=folder/(key+'.json')
   if path.is_file():return json.loads(path.read_text())
- raise ValueError('Unknown voice. List available IDs with GET /v1/voices.')
+ raise ValueError('Unknown voice. Run melt-tts --voices to list installed IDs. Publish browser characters from Studio → API.')
 
 def revision(p):
  return hashlib.sha256(json.dumps(p,sort_keys=True).encode()).hexdigest()[:16]
@@ -263,7 +263,13 @@ class Handler(SimpleHTTPRequestHandler):
     path=DATA/(key+'.json')
     if not path.is_file():path=ROOT/'examples'/(key+'.json')
     return json.loads(path.read_text()) if path.is_file() else []
-   return self.as_json(dict(en=source('english'),tr=source('turkish'),starter=json.loads((ROOT/'voices/serona.json').read_text())))
+   # Open installed voices as editable drafts. Never import script overrides.
+   fields=('name','language','engine','voice','values','seed','restricted','phones','muted','synthesis')
+   published={}
+   for item in voice_list():
+    p=read_voice(item['id'])
+    published[item['id']]={k:p[k] for k in fields if k in p}
+   return self.as_json(dict(en=source('english'),tr=source('turkish'),starter=json.loads((ROOT/'voices/serona.json').read_text()),published=published))
   return super().do_GET()
  def install_voice(self,req):
   key=voice_id(req.get('id'))

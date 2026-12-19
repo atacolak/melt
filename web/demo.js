@@ -21,7 +21,7 @@ const listeningExamples={
  asideVowel:['X is, ahem, Y. The silence is, tbh, a little suspicious.','The silence is, to be honest, a little suspicious.'],
  asidePitch:['The machine is, actually, awake.','We are, in fact, still here.'],
  commaTime:['Wait, listen, then move.','When the light turns blue, open the door.'],
- sentenceTime:['We are ready. Begin again.','Are you there? I can hear you.'],
+ sentenceTime:['Wait. Wait. We are nearly there.','Are you there? I can hear you.'],
  numberTime:['1, 2, 3, 4, 5.','10, 20, 30, 40.'],
  paragraphTime:['The signal fades away.','We can begin.'],
  ending:['Stay with me, I know the way.','We agree. Everyone is ready.'],

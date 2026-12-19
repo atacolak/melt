@@ -101,15 +101,22 @@ The server keeps up to 16 readings in memory for one hour. Restarting invalidate
 5. **Save** stores a browser character. **Save as** makes a copy. The pencil renames the selected character. Use **API → JSON** to carry a character between browsers. The exported file excludes the local dictionary.
 6. **API → Use for API** publishes a snapshot of design B to this machine. The speech endpoint keeps using it while you experiment. Choose a new ID to keep two versions. The interface language switches live and is independent of speech.
 
+**Ctrl+Z** undoes a design edit. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. Each character has separate history in the open tab. Dragging a slider counts as one edit. Text fields keep browser undo. Saved characters retain unsaved controls as drafts in this browser. **Revert** returns to the saved settings. **Save as** moves the edited sound to a new name and leaves the previous character intact.
+
+In **Articulation**, stressed vowels follow primary and secondary phoneme marks. A range of +75 to +75 reproduces a fixed +75% stretch. Negative values shorten vowels. Zero on both ends keeps the model duration for the general rule. A nonzero contextual rule takes priority. In **Timing**, a stop includes the following separator. It may contain sound, so listen for unwanted syllables when increasing the percentage.
+
 ## Connect an agent
 
 A harness can invoke the CLI, send an HTTP request or use the [Python client](examples/speak.py). Start the server first. All three use the same synthesis worker.
 
 ```sh
-curl -fsS http://127.0.0.1:8765/v1/voices
+./melt-tts --voices
+./melt-tts --voices --json
 ./melt-tts --voice serona --timing -o voice.wav "Signal received."
 python3 examples/speak.py "I can hear you." --voice serona > reply.wav
 ```
+
+`--voices` (also `--characters` or `--list-voices`) lists installed API snapshots. Browser characters appear here once published. Select an entry under **API voices** in the studio or open `/?voice=serona` to try its controls without replacing the current script or dictionary. Use **Save as** to create a browser character. Open **API** to update a published snapshot explicitly.
 
 Use `-o` for a file. It writes to a temporary file and replaces the destination on success. With shell redirection, the shell truncates a destination before the command starts. Ctrl+C cancels the local wait. A request already on the GPU may finish in the background.
 
@@ -189,3 +196,5 @@ node test-repeat.cjs
 ```
 
 The final two checks use installed model weights. The API test runs with temporary data and checks redirects, reading expiry, snapshot conflicts, atomic file output, WAV decoding and multi-phrase PCM delivery.
+
+Optional UI checks use a fresh Firefox context. With the studio running and Playwright Firefox installed, run `python test-studio.py`. Set `MELT_STUDIO_URL` for another local port.
