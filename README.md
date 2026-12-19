@@ -29,7 +29,7 @@ Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text fil
 
 English prose expands common shorthand before phonemization. For example, `btw`, `ngl`, `tbh` and `tbf` become “by the way”, “not gonna lie”, “to be honest” and “to be fair”. See [chat_en.py](chat_en.py) for the vocabulary and lowercase-only forms. Some informal expansions include profanity. A local pronunciation or spelling takes precedence. Inline code, paths, usernames and URLs are excluded from this expansion. Unknown abbreviations follow the normal English front end.
 
-Use **Articulation → Presets → Asides** with `The result is, tbh, surprising.` It varies the final vowel before both commas independently (+35 to +80%) and lowers each detected aside by 1–3 semitones. This works with Pauses off. English detection uses discourse markers and short inserted clauses within a single synthesis passage. It may miss uncommon phrasing. Click a detected aside or vowel to audition it. On a voice that already stretches stressed vowels, try **Long asides** (+80 to +135%) to make the difference clearer.
+Use **Articulation → Presets → Asides** with `The result is, tbh, surprising.` It varies the final vowel before both commas independently (+35 to +80%) and lowers each detected aside by 1–3 semitones. English detection uses discourse markers and short inserted clauses within a single synthesis passage. It may miss uncommon phrasing. Click a detected aside or vowel to audition it. On a voice that already stretches stressed vowels, try **Long asides** (+80 to +135%) to make the difference clearer.
 
 ### Direct vowel holds
 
@@ -43,7 +43,7 @@ Use **Articulation → Presets → Asides** with `The result is, tbh, surprising
 
 Percentages scale the planned vowel duration, after speed changes. A 100 ms vowel with a 50% lift lasts 150 ms. The duration grid is 25 ms, so distinct draws can result in the same duration. The narrower context wins. For instance, a number list overrides a comma, which overrides the general vowel setting. A 0–0 context range inherits the broader setting. **New take** redraws these values and also changes other seeded effects. Identical text and seed give repeatable draws.
 
-The previous final-vowel stretch and fixed aside settings remain under **Pauses → Legacy vowel and aside controls**. A matching vowel range replaces the old final-vowel stretch at that boundary. An active aside-vowel range also replaces the old fixed extra aside gap. Ordinary punctuation settings still apply if you enable Pauses.
+Older character snapshots retain active fixed offsets for compatibility. Bypassed timing stays neutral. Choose **Articulation → Presets → Model timing** to discard old offsets in the working copy. A contextual vowel hold overrides the old final-vowel stretch. An aside hold also supersedes the old additional aside gap.
 
 ### Keep edits while listening
 
@@ -57,9 +57,17 @@ Designs with Pitch enabled default to Rise at four semitones over at most 250 ms
 
 ### Direct the timing
 
-Kokoro predicts token durations even with **Pauses** off. Its controls adjust the plan before synthesis in 25 ms increments. Sentence, comma and paragraph settings are offsets. The audible gap includes the final release and the next onset.
+**Articulation → Timing** owns reading speed and the duration ranges for commas, sentence boundaries, number lists and paragraphs. Each draw scales the predicted duration of the punctuation and any following separator, before Kokoro recomputes pitch and energy. A range of 80–120% maps 250 ms to 200–300 ms. 100–100 keeps the prediction. Each token retains at least one 25 ms step. Small draws can round to the original length. The readout shows planned time. Perceived silence also depends on the last sound and the next onset. The optional legacy output mixer can add extra silence separately.
 
-For web readings, use a new line to start a passage intentionally. With Pauses enabled, **Paragraph gap** applies at explicit line boundaries after punctuation. Within a line, the editor splits text longer than 170 UTF-16 units at the last suitable punctuation followed by whitespace. If that would yield fewer than 70 units, it tries the last space, then a hard split. Automatic wraps do not request paragraph time. Direct PCM streaming uses its own phrase boundaries.
+**Pitch → Approach / Restart** bends up or down across the last or first voiced frames of a clause after pitch quantization. Restart needs a following clause within the take. The following oscillator receives the interval too. Pitch limits still apply.
+
+Click **?** beside a control. Examples use the current design and dictionary. Toggle A/B to isolate that control, switch examples, or try a suggested value without changing the character.
+
+Under **Vibration → Timbre and resonance**, **Vowel tail** is optional. It only acts on an identified high-frequency release after a stretched terminal vowel. A 65% trial sustains the current oscillator for roughly two thirds of the measured periodic vowel core, rounded to 5 ms and bounded by the available tail. The original profile uses 0. Clean decays and final consonants keep their existing rendering.
+
+Hover over a loop marker or its underlined word to see the original sound pair, base probability, rarity adjustment, draw and tape setting. Word eligibility is one minus the product of candidate miss probabilities after the phone filter. Vowel strength and minimum spacing can still exclude a candidate. Rarity adjusts odds, so a probability already at 0 or 100% stays there.
+
+For web readings, use a new line to start a passage intentionally. **Articulation → Paragraph** applies at explicit line boundaries after punctuation. Within a line, the editor splits text longer than 170 UTF-16 units at the last suitable punctuation followed by whitespace. If that would yield fewer than 70 units, it tries the last space, then a hard split. Automatic wraps do not request paragraph time. Direct PCM streaming uses its own phrase boundaries.
 
 ```sh
 printf '%s\n' "I'd start here. Are you ready?" "Then continue." | ./melt-tts --web --sender editor
@@ -152,6 +160,10 @@ Streaming works at phrase boundaries. Long quoted or marked-up spans can stay to
 ./melt-tts --lexicon
 ./melt-tts --forget technocapital
 ```
+
+Shift-click a word and choose **Spelling** or **IPA · Kokoro**. The phonetic field accepts Kokoro symbols and common IPA sequences such as /aɪ/, /oʊ/ and /tʃ/. The trial shows the converted phones. Only **Save B** writes to the shared dictionary. A draft survives closing the editor in the same page. A hyphenated term is an exact whole word. Ordinary hyphens, Unicode hyphens and non-breaking hyphens match. Spaced, joined and inflected forms stay independent.
+
+An agent can send `{"action":"preview","term":"techno-capital","format":"phonetic","spelling":"/tˈɛknoʊ kˈæpɪtəl/"}` to `POST /v1/pronunciations`. Use the same fields with `action` set to `save` and the current dictionary revision to persist a confirmed trial.
 
 A preview leaves the dictionary alone. Saved spellings are shared by the editor and speech endpoint. A character's explicit local overrides take precedence.
 

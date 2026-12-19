@@ -10,6 +10,38 @@ const samplesByGroup=[
  'Inside, amber, open, filter, contact, ocean.',
  'Light, moon, rain, code, glow, time.'
 ]
+// Two short takes per control. The text alone is fixed. Context and voice
+// come from the editor, including the current pronunciation dictionary.
+const listeningExamples={
+ rate:['The slow signal speeds up and fades away.','A second later, the machine answers.'],
+ vowel:['A long blue line leads home.','The alarm is already audible.'],
+ commaVowel:['We agree, everyone is ready.','Stay, I need you here.'],
+ endVowel:['Let it go. I know.','Can you see me? I can see you.'],
+ listVowel:['1, 2, 3, 4.','10, 20, 30, 40.'],
+ asideVowel:['X is, ahem, Y. The silence is, tbh, a little suspicious.','The silence is, to be honest, a little suspicious.'],
+ asidePitch:['The machine is, actually, awake.','We are, in fact, still here.'],
+ commaTime:['Wait, listen, then move.','When the light turns blue, open the door.'],
+ sentenceTime:['We are ready. Begin again.','Are you there? I can hear you.'],
+ numberTime:['1, 2, 3, 4, 5.','10, 20, 30, 40.'],
+ paragraphTime:['The signal fades away.','We can begin.'],
+ ending:['Stay with me, I know the way.','We agree. Everyone is ready.'],
+ reset:['We agree, everyone is ready.','Hold on. Now open your eyes.'],
+ questionScope:['Are you there?','After all this, can you hear me?'],
+ tailRatio:['hey ata, are you here? can you hear me?','One moment. Ready now?']
+}
+const turkishExamples={
+ rate:['Biraz sonra ses hızlanıyor.','Beni iyi dinle.'],
+ vowel:['Mavi kuşlar uzaklara uçtu.','Buraya doğru geliyor.'],
+ commaVowel:['Dur, beni bekle.','Şimdi, buraya gel.'],
+ endVowel:['Seni duyuyorum.','Orada mısın?'],
+ commaTime:['Bekle, dinle, sonra devam et.','Işık yanınca, kapıyı aç.'],
+ sentenceTime:['Hazırım. Başlayalım.','Beni duyuyor musun? Buradayım.'],
+ paragraphTime:['Sinyal kayboldu.','Yolun sonu burası.'],
+ ending:['Yanımda kal, yolu biliyorum.','İyiyim. Her şey yolunda.'],
+ reset:['Anlaştık, şimdi başlayalım.','Dur. Şimdi gözlerini aç.'],
+ questionScope:['Orada mısın?','Peki, bizi duyuyor musun?'],
+ tailRatio:['Beni duyuyor musun? Söyle.','Biraz daha.']
+}
 function candidateGroup(key){return /^p[0-9]+$/.test(key)?Math.max(0,repeatIndex.indexOf(+key.slice(1),1)):0}
 let demo=null
 function closeDemo(){
@@ -39,6 +71,17 @@ function openDemo(hint,b,key){
  closeDemo()
  hint.hidden=false;b.setAttribute('aria-expanded','true')
  const g=candidateGroup(key)
+ const sampleKey=key==='vClass'?'vowel':key.startsWith('question')?'questionScope':key
+ const examples=isTR()?turkishExamples[sampleKey]||(['numberTime','listVowel'].includes(key)?listeningExamples[key]:null):listeningExamples[sampleKey]
+ let sampleIndex=0,neutral=false
+ const auditionValues={commaTime:[160,220],numberTime:[150,200],sentenceTime:[150,190],paragraphTime:[155,185],
+  rate:[80],ending:[5],reset:[-5],tailRatio:[65],asideVowel:[80,135],asidePitch:[-3,-1],
+  commaVowel:[80,135],listVowel:[80,135],endVowel:[80,135],vowel:[80,135]}
+ const trial=auditionValues[key],baseKey=key+'Max'
+ let trialOn=false
+ const hear=button('',()=>{trialOn=!trialOn;neutral=false;refresh()})
+ const sample=button('',()=>{sampleIndex=(sampleIndex+1)%examples.length;offset=0;refresh()})
+ const compare=button('',()=>{neutral=trialOn?false:!neutral;trialOn=false;refresh()})
  let area=node('div','','demo'),controls=node('div','','row'),title=node('div','','space')
  let status=node('small',''),count=node('code',''),wave=node('div','','sampleWave'),pic=node('canvas',''),needle=node('i','')
  let words=node('div','','sampleWords'),label=node('small',''),clock=node('code','')
@@ -80,13 +123,39 @@ function openDemo(hint,b,key){
  area.onkeydown=e=>{if(e.code==='Space'){e.stopPropagation();if(e.target.tagName!=='BUTTON'){e.preventDefault();start.click()}}}
  title.append(status,count);wave.append(pic,needle);controls.append(start,back,next,again,clock)
  if(g)controls.append(modeKey)
+ if(examples){controls.append(sample,compare);if(trial)controls.append(hear)}
  area.append(title,wave,controls,words,label);hint.append(area)
  function dispose(){turn++;clearTimeout(timer);stop();area.remove();hint.hidden=true;b.setAttribute('aria-expanded','false')}
  function refresh(delay=0){
   const id=++turn;clearTimeout(timer)
-  start.disabled=!buf;status.textContent=ui('Ses hazırlanıyor…','Rendering…')
+  start.disabled=examples?true:!buf;status.textContent=ui('Ses hazırlanıyor…','Rendering…')
   const tr=['Makinenin içinden sakin bir ses geçiyor.','Lale, masa, nehir, rota, yol, renk.','Ağaç, elma, ışık, ipek, orman, ördek, uçak, üzüm.','Kedi, taş, para, sinyal, çatı, zeytin.','Makine, radar, kalem, dere, zaman, telefon.','İnce, altın, açık, filtre, uzak, ortak.','Işık, buğday, deniz, kalem, zaman, sinyal.']
-  const req=demoRequest(isTR()?tr[g]:samplesByGroup[g])
+  const req=demoRequest(examples?.[sampleIndex]||(isTR()?tr[g]:samplesByGroup[g]))
+  if(examples){
+   sample.textContent=ui('Örnek ','Example ')+(sampleIndex+1)+' / '+examples.length
+   sample.title=ui('Sonraki örnek','Next example')
+   compare.textContent=trialOn?ui('B’ye dön','Back to B'):neutral?ui('A · Model','A · Baseline'):ui('B · Ayarım','B · Current')
+   compare.title=ui('Bu ayarı tek başına karşılaştır','Toggle only this parameter')
+   compare.setAttribute('aria-pressed',String(!trialOn&&!neutral))
+   req.paragraphEnd=key==='paragraphTime'
+   if(trial){
+    const unit=['ending','reset','asidePitch'].includes(key)?' st':'%'
+    hear.textContent=ui('Dene ','Try ')+trial.join('–')+unit
+    hear.title=ui('Sadece bu örneğe uygula','Audition only. Leaves your settings unchanged.')
+    hear.setAttribute('aria-pressed',String(trialOn))
+    if(trialOn){
+     req.design[key]=trial[0]
+     if(trial.length===2)req.design[baseKey]=trial[1]
+    }
+   }
+   if(neutral){
+    if(key.startsWith('question'))req.design.questionScope=0
+    else{
+     req.design[key]=base[key]
+     if(key+'Max' in base)req.design[key+'Max']=base[key+'Max']
+    }
+   }
+  }
   modeKey.textContent=solo?ui('Yalnız bu sıra','This row only'):ui('Tüm ayarlar','Full settings')
   modeKey.title=ui('Sıra ve profil arasında geç','Switch between row and profile')
   label.textContent=solo?ui('Diğer sıralar kapalı, en az ara 0 sn. Ses ve ünlü filtreleri korunur.','Other rows muted, gap 0 s. Phone and vowel filters still apply.'):ui('B tasarımı · tüm katman ayarları geçerli.','B design · all layer settings apply.')
@@ -101,6 +170,21 @@ function openDemo(hint,b,key){
     start.disabled=false
     status.textContent='B · '+(current||$('voice').value)+'  /  '+(g?get(key)+'%':groups[tab][0])
     count.textContent=ticks.length+' / '+r.m.length+ui(' kelimede tekrar',' words repeated')
+    if(examples){
+     const tr=r.tr
+     const byKey=rows=>(rows||[]).filter(v=>v[2]===sampleKey)
+     const show=rows=>rows.slice(0,4).map(v=>v[4]+' → '+v[5]+' ms').join(' · ')
+     let detail=show(byKey(tr.gaps))||show(byKey(tr.vowels))
+     if(key==='asidePitch')detail=tr.asides.map(v=>v[1]&&v[3]+' st').join(' · ')
+     if(key==='ending'||key==='reset')detail=byKey(tr.boundaryPitch).map(v=>v[3]+' st').join(' · ')
+     if(key==='tailRatio')detail=tr.vowelTail?tr.vowelTail[1]+' → '+tr.vowelTail[2]+' ms':ui('Ek kuyruk yok','No added tail')
+     if(key==='rate')detail=req.design.rate+'%'
+     count.textContent=detail||''
+     status.textContent=(trialOn?ui('Deneme','Trial'):neutral?'A':'B')+' · '+(current||draftName||$('voice').value)
+     label.textContent=muted.has(tab)?ui('Bu katman kapalı.','This layer is muted.'):key==='paragraphTime'?ui('Paragrafın sonu tek başına çalınır.','This take plays the paragraph ending on its own.'):ui('A bu ayarı sıfırlar. B geçerli ayarını çalar.','A resets only this control. B plays your current setting.')
+     if(trialOn&&!muted.has(tab))label.textContent=ui('Bu deneme profilini değiştirmez.','Trial for this sample only. Your settings are unchanged.')
+     if(key==='tailRatio'&&!tr.deess)label.textContent+=ui(' Tıslama saptanmadı.',' No hiss detected.')
+    }
     const a=buf.getChannelData(0),c=pic.getContext('2d')
     pic.width=1200;pic.height=96
     c.fillStyle='#9caebe'
@@ -130,13 +214,14 @@ function openDemo(hint,b,key){
      words.append(chip)
     })
     if(g)label.textContent+=ui(' Pembe = tekrar. Ok = teypte duyulan ünlü.',' Pink = repeat. Arrow = vowel in the loop.')
+    if(examples)offset=0
     if(resume)begin();else draw()
     if(!delay)hint.parentElement.scrollIntoView({block:'nearest'})
    }catch(e){if(id===turn){cacheKey=null;stop();start.disabled=true;status.textContent=e.message;count.textContent=''}}
   },delay)
  }
  function symbolic(s){return Array.from(s,symbol).join('')}
- demo={refresh,dispose,stop,hint}
+ demo={refresh(delay){trialOn=neutral=false;refresh(delay)},dispose,stop,hint}
  refresh()
 }
 let aidTicket=0

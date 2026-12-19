@@ -182,6 +182,96 @@ def vowel_release(x,X,mask,d,trace):
  trace['deess']=[(start+int(hits[0]))*5,(start+int(hits[-1])+5)*5]
  return x-inverse(removed)[:len(x)]
 
+def vowel_core(ph,samples):
+ from anatomy import NUCLEI
+ # Use vowel times as bounds, not as exact acoustic landmarks. Score
+ # contiguous 25 ms windows on the dry decoder signal, 5 ms apart.
+ best=0.;core=None
+ for phone,l,h in ph:
+  name=phone.strip('ˈˌ')
+  if not name or name[0] not in NUCLEI or name in ('ə','ᵊ','ɐ') or h-l<75:continue
+  y=samples[max(0,l*24):h*24:4]
+  if len(y)<450:continue
+  frames=np.lib.stride_tricks.sliding_window_view(y,150)[::30]
+  frames=frames-frames.mean(1,keepdims=True)
+  rms=np.sqrt(np.mean(frames**2,axis=1))
+  # Real cepstral peaks are not required. Reject noise and closures via
+  # autocorrelation at plausible pitch periods (signal decimated to 6 kHz).
+  spec=np.fft.rfft(frames,320)
+  ac=np.fft.irfft(spec.real**2+spec.imag**2,320)[:,0:76]
+  strength=(ac[:,15:]/(ac[:,0:1]+1e-9)*150/(150-np.arange(15,76))).max(1).clip(0,1)
+  quality=np.minimum(1,rms/.075)*strength
+  valid=(rms>.023)&(strength>.40)&(quality>.28)
+  edges=np.flatnonzero(np.diff(np.r_[False,valid,False])).reshape(-1,2)
+  for a,b in edges:
+   left=max(10,int(a)*5+5);right=min(h-l-5,int(b)*5+15)
+   if right-left<36:continue
+   score=float(quality[a:b].mean())*min(1,(right-left)/72)*(1.35 if 'ˈ' in phone else 1)
+   if score>best:
+    best=score;core=[name,int(l-ph[0][1]+left),int(right-left)]
+ if core:
+  # Relative to the loudest 25 ms in the same word. A fixed analysis
+  # window keeps this filter stable when the playback grain length moves.
+  _,offset,size=core
+  start=ph[0][1]*24
+  word=samples[start:ph[-1][2]*24]
+  mid=24*offset+12*size
+  half=min(600,12*size)
+  ref=word[:len(word)//600*600].reshape(-1,600).std(1).max()
+  strength=word[mid-half:mid+half].std()
+  core.append(round(max(0.,20*float(np.log10((ref+1e-7)/(strength+1e-7)))),2))
+ return core
+
+def vowel_tail(arr,phone,mask,pitch,phi,X,E,c,trace):
+ # Only replace an identified, non-speech release of a stretched final
+ # vowel. Real final consonants and ordinary decays remain intact.
+ core=vowel_core([phone],arr[:,0])
+ if not core:return
+ _,offset,width,_=core
+ last=int(np.flatnonzero(mask)[-1])
+ # F0 can outlive the vowel. Locate the last strong low-band frame
+ # near the periodic core without letting a high-band burst revive it.
+ clock=(last+1)*300
+ end=(phone[1]+offset+width)*24
+ lo=max(0,clock-6000)
+ band=np.linalg.norm(X[:65,lo//120:clock//120],axis=0)
+ if not band.size:return
+ strong=np.flatnonzero(band>.35*band.max())
+ if not len(strong):return
+ edge=lo+(int(strong[-1])+1)*120
+ if abs(edge-end)>width*12 or edge+960>=len(arr):return
+ # Measure on voiced audio, not the full token (which includes silence).
+ ms=5*round(width*c['tailRatio']/500)
+ ms=min(ms,(len(arr)-edge)//120*5)
+ if ms<=0:return
+ fade=min(840,width*12)
+ start=edge-fade
+ if start<1440:return
+ ref=np.median(E[:,edge//120-12:edge//120-3],axis=1)
+ hz=float(pitch[last])
+ # Keep phase through the crossfade. Only analyse a small neighbourhood.
+ a=(start-960)//120*120
+ b=min(len(arr),edge+ms*24+960)
+ phase=phi[a:b].copy()
+ phase[edge-a:]=phi[edge]+np.arange(b-edge)*2*np.pi*hz/24000
+ y=analysis(harmonic_source(phase,hz,c['partials']))
+ shape=np.sqrt(sm(abs(y)**2,3.6,axis=0)+1e-12)
+ carrier=inverse(y*np.minimum(1,ref[:,None]/shape))[start-a:edge+ms*24-a]
+ ref_rms=carrier[:fade].std()
+ if ref_rms<1e-7:return
+ gain=arr[start:edge,1].std()/ref_rms
+ def smooth(t):
+  t=np.clip(t,0,1)
+  return t*t*(3-2*t)
+ t=np.arange(len(carrier))
+ blend=smooth(t/fade)
+ release=np.exp(-1.45*t/(24*ms))*(1-smooth((t-fade)/(24*ms)))
+ # Fade both inputs out together. The replacement is identical in both
+ # channels, so a downstream dry contribution cannot reintroduce the hiss.
+ arr[start:]*=(1-smooth(np.arange(len(arr)-start)/fade))[:,None]
+ arr[start:edge+ms*24]+=np.clip(carrier*gain*release*blend,-.98,.98)[:,None]
+ trace['vowelTail']=[round(edge/24,2),width,ms,round(hz,1)]
+
 def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  x=x.astype(float,copy=False)
  assert len(d)==len(ps)+2
@@ -196,9 +286,12 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  # Anchor on the starting note. Including the gesture in its own median
  # would raise both the lead-in and the peak when oscillator pull is high.
  reference=f
- if c and c['autoOsc'] and trace.get('questions'):
+ edge=trace.pop('boundaryBase',None) if trace is not None else None
+ if c and c['autoOsc'] and (edge or trace.get('questions')):
   reference=f.copy()
-  for a,b,_ in trace['questions']:
+  if edge:reference[edge[0]]=edge[1]
+  before_edge=reference.copy()
+  for a,b,_ in trace.get('questions',[]):
    ids=np.flatnonzero(mask[a:b])+a
    if len(ids):reference[ids]=f[ids[0]]
  # Reliability selects a pitch reference, never a dry audio path.
@@ -227,7 +320,8 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
   if c['autoOsc']:
    for a,b,_ in trace.get('questions',[]):
     ids=np.flatnonzero(mask[a:b])+a
-    if len(ids):pitch[ids]=pitch[ids[0]]*f[ids]/f[ids[0]]
+    if len(ids):pitch[ids]=pitch[ids[0]]*before_edge[ids]/before_edge[ids[0]]
+   if edge:pitch[edge[0]]*=f[edge[0]]/before_edge[edge[0]]
   # Independent cycle-scale pitch fluctuations and turbulent excitation.
   pitch*=np.exp2(rng.normal(0,c['jitter']*.0018,len(pitch)))
   if c['autoOsc']:
@@ -296,10 +390,12 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  b=np.maximum(0,(np.cumsum(d)-3)*25);out=[];i=0
  for word,ph in words:
   i=ps.index(ph,i);start=i;phones=[];label=''
-  for c in ph:
-   label+=dict(I='aɪ',O='oʊ',A='eɪ',T='ɾ',W='aʊ',Y='ɔɪ').get(c,c);i+=1
-   if c not in 'ˈˌ':
+  for token in ph:
+   label+=dict(I='aɪ',O='oʊ',A='eɪ',T='ɾ',W='aʊ',Y='ɔɪ').get(token,token);i+=1
+   if token not in 'ˈˌ':
     phones.append([label,int(b[start]),int(b[i])]);start=i;label=''
   if ph in '.,:;?!' and out:out[-1][0]+=word
   else:out.append([word,phones])
+ if c and c.get('tailRatio') and trace and trace.get('deess') and out and out[-1][1]:
+  vowel_tail(arr,out[-1][1][-1],mask,pitch,phi,X,E,c,trace)
  return arr,out

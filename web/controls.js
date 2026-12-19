@@ -234,7 +234,7 @@ function installAPI(){
    if(!f||f.size>64000)throw Error('Invalid size')
    const p=JSON.parse(await f.text()),names=MeltSpeech.voicesFor(MeltSpeech.mode(p))
    if(!names.includes(p.voice)||!Array.isArray(p.values)||p.values.length!==defaults.length||!p.values.every(Number.isFinite)||
-     !Array.isArray(p.muted)||!p.muted.every(i=>order.includes(i))||!p.synthesis||!Number.isInteger(p.seed)||
+     !Array.isArray(p.muted)||!p.muted.every(MeltLayers.validLayer)||!p.synthesis||!Number.isInteger(p.seed)||
      (p.language==='tr'&&!MeltSpeech.library.tr.length))throw Error(ui('Uyumsuz profil','Incompatible character'))
    const prior=captureDraft()
    dialog.close();showDraft({...p,current:'',part:0,draftName:String(p.name||f.name).slice(0,64)})
@@ -281,7 +281,7 @@ function installMixer(){
      [18,ui('Oda','Reverb'),65],[19,ui('Eko','Echo'),65],[20,ui('Gecikme','Delay'),640,' ms',40],[21,ui('Çıkış','Output'),160]
     ])control(box,id+offset,name,...args)
    }
-   const time=section(ui('Çıkış durakları','Output timing')),echo=section(ui('Yankı olayları','Echo events'))
+   const time=section(ui('Ek sessizlik · eski mikser','Extra silence · legacy mixer')),echo=section(ui('Yankı olayları','Echo events'))
    control(time,23,ui('Süre','Timing'),[ui('Model','Model'),ui('Sabit','Fixed'),ui('Uyarlanır','Adaptive')])
    control(echo,37,ui('Konum','Placement'),en?['After sentence','On last word','Within speech','Start of sentence','Selection','Each word']:['Cümle sonu','Son kelime','Konuşma içi','Cümle başı','Seçim','Her kelime'])
    for(const [k,tr,eng,max,unit=' ms',min=0,step=1] of [

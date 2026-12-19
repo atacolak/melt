@@ -38,6 +38,11 @@ const Readings=(()=>{
  `)
  document.head.append(style)
  let examples={},suggestTimer,requestId=0
+ const drafts=new Map()
+ const format=el('select'),hint=el('small'),fieldName=el('span')
+ format.id='pronunciationFormat'
+ format.style.cssText='margin:0 0 0 6px'
+ format.append(new Option(ui('Yazım','Spelling'),'spelling'),new Option('IPA · Kokoro','phonetic'))
  const term=el('input'),spelling=el('input'),status=el('small',null,'r-status'),suggestions=group('r-line r-list')
  term.type=spelling.type='text';term.maxLength=50;spelling.maxLength=79
  term.placeholder='technocapital';spelling.placeholder='techno capital'
@@ -47,19 +52,36 @@ const Readings=(()=>{
  const name=el('small'),shadow=el('small',null,'r-shadow')
  let state={revision:'',entries:{}},voice,seq=0,seen='',line=[],onChange=()=>{},busy=false
  const mode=()=>speechOptions()
- const fold=s=>s.trim().toLocaleLowerCase(mode().language).replaceAll('’',"'")
+ const fold=s=>s.trim().toLocaleLowerCase(mode().language).replaceAll('’',"'").replace(/[‐‑]/g,'-')
  function clean(s){return fold(s).replace(/^[^\p{L}]+|[^\p{L}]+$/gu,'')}
- const key=()=>fold(term.value), stamp=()=>JSON.stringify([key(),spelling.value.trim()])
+ const key=()=>fold(term.value), stamp=()=>JSON.stringify([key(),format.value,spelling.value.trim()])
  const entry=()=>Object.hasOwn(state.entries,key())?state.entries[key()]:null
  const example=()=>Object.hasOwn(examples,key())?examples[key()]:[]
- function stop(){seq++;if(voice){voice.onended=null;voice.stop();voice=null}}
+ const draftId=()=>mode().language+'|'+mode().engine+'|'+key()
+ const modelPhones=()=>loaded?.m.find(w=>clean(w[0])===key())?.[10]||''
+ const savedFormat=()=>entry()?.format||'spelling'
+ const changed=()=>!entry()||entry().spelling!==spelling.value.trim()||format.value!==savedFormat()
+ function remember(){
+  if(!key())return
+  if(changed())drafts.set(draftId(),{value:spelling.value,format:format.value,seen,base:JSON.stringify(entry())})
+  else drafts.delete(draftId())
+ }
+ function stop(){seq++;if(busy==='listen'){busy=false;sync()}if(voice){voice.onended=null;voice.stop();voice=null}}
  function sync(){
   const valid=!!key()&&!!spelling.value.trim()
-  old.disabled=busy||!key();trial.disabled=busy||!valid
-  learn.disabled=busy||!valid||seen!==stamp()||entry()?.spelling===spelling.value.trim()
+  close.disabled=busy==='save';old.disabled=busy||!key();trial.disabled=busy||!valid
+  learn.disabled=busy||!valid||seen!==stamp()||!changed()
   forget.hidden=!entry();forget.disabled=busy
-  term.disabled=spelling.disabled=busy
-  name.textContent=(mode().engine==='kikiri-nisan'?'Nisan':current||$('voice').value)+' · '+(entry()?ui('Kayıtlı okunuş','Saved reading')+'  '+entry().spelling:ui('Modelin okunuşu','Model reading'))
+  term.disabled=spelling.disabled=format.disabled=!!busy
+  const phonetic=format.value==='phonetic'
+  fieldName.textContent=phonetic?ui('Fonetik','Phonetic'):ui('Okunuşu yaz','Spell it as it sounds')
+  spelling.placeholder=phonetic?'/tˈɛknoʊ/':isTR()?'is tan bul':'techno capital'
+  const saved=!!entry()&&!changed()
+  const draft=drafts.has(draftId())&&!saved
+  const note=saved?ui('Ortak kayıtta','Saved in dictionary'):draft?ui('Taslak · kaydedilmedi','Draft · not saved'):spelling.value?ui('Öneri · kaydedilmedi','Suggestion · not saved'):''
+  hint.textContent=[note,phonetic?ui('IPA veya Kokoro · ˈ ana vurgu · ˌ yan vurgu','IPA or Kokoro · ˈ primary stress · ˌ secondary stress'):'',key().includes('-')?ui('Tireli kelimenin tamamı eşleşir.','Matches the whole hyphenated term.'):''].filter(Boolean).join(' · ')
+  suggestions.hidden=phonetic
+  name.textContent=(mode().engine==='kikiri-nisan'?'Nisan':current||draftName||$('voice').value)+' · '+(entry()?ui('Kayıtlı okunuş','Saved reading')+'  '+entry().spelling:ui('Modelin okunuşu','Model reading'))
   let local=Object.keys(scriptSettings().lex)
   shadow.textContent=local.some(s=>fold(s)===key())?ui('Bu kelimeyi tarayıcıdaki kişisel sözlük değiştiriyor. Ortak okunuşu duymak için oradaki satırı kaldır.','A browser override takes priority. Remove it in the studio to hear the shared reading.'):''
   for(let b of context.children)b.setAttribute('aria-pressed',String(clean(b.textContent)===key()))
@@ -67,7 +89,11 @@ const Readings=(()=>{
  function choose(word){
   if(busy)return
   stop();seen='';term.value=word
-  spelling.value=entry()?.spelling||example()[0]||''
+  let draft=drafts.get(draftId())
+  if(draft&&draft.base!==JSON.stringify(entry())){drafts.delete(draftId());draft=null}
+  format.value=draft?.format||savedFormat()
+  spelling.value=draft?.value??entry()?.spelling??example()[0]??''
+  seen=draft?.seen||''
   const update=()=>suggestions.replaceChildren(...example().map(e=>btn(e,()=>{if(!busy){spelling.value=e;edit()}})))
   update()
   clearTimeout(suggestTimer)
@@ -78,12 +104,17 @@ const Readings=(()=>{
     examples[token]=result.suggestions
     if(!dialog.open||key()!==token)return
     update()
-    if(!busy&&!spelling.value&&!seen){spelling.value=example()[0]||'';sync()}
+    if(!busy&&format.value==='spelling'&&!drafts.has(draftId())&&!spelling.value&&!seen){spelling.value=example()[0]||'';sync()}
    }catch{}
   },260)
   status.textContent='';sync()
  }
- function edit(){stop();seen='';status.textContent='';sync()}
+ function edit(){stop();seen='';remember();status.textContent='';sync()}
+ format.onchange=()=>{
+  spelling.value=format.value===savedFormat()&&entry()?entry().spelling:
+    format.value==='phonetic'?(entry()?.phones||modelPhones()):example()[0]||''
+  edit();spelling.focus();spelling.select()
+ }
  term.oninput=()=>{let a=term.selectionStart;choose(term.value);term.setSelectionRange(a,a)}
  spelling.oninput=edit
  async function call(data){
@@ -104,21 +135,23 @@ const Readings=(()=>{
   if(busy)return
   stop();let ticket=seq,word=key(),as=spelling.value.trim()
   let listening=action==='current'||action==='preview'
-  busy=true;sync()
+  busy=listening?'listen':'save';sync()
   status.textContent=listening?ui('Ses hazırlanıyor…','Rendering…'):ui('Kaydediliyor…','Saving…')
   try{
    if(!listening){
-    let next=await call({action,term:word,spelling:as,revision:state.revision})
-    adopt(next);seen=''
+    let next=await call({action,term:word,spelling:as,format:format.value,revision:state.revision})
+    requestId++;drafts.delete(draftId());adopt(next);seen=''
+    if(action==='remove'){busy=false;choose(word)}
     status.textContent=action==='remove'?ui('Ortak kayıt silindi.','Shared entry removed.'):ui('Stüdyo, tasarım ve TTS için kaydedildi.','Saved for the studio, designer and TTS.')
     return
    }
    await ctx.resume()
-   let candidate=action==='preview'?await call({action,term:word,spelling:as}):null
+   if(seq!==ticket)return
+   let candidate=action==='preview'?await call({action,term:word,spelling:as,format:format.value}):null
    if(seq!==ticket)return
    let useLine=line.some(w=>clean(w)===word)&&inLine.checked
    let text=useLine?line.join(' '):word
-   let req=demoRequest(text)
+   let req=demoRequest(text);req.lex={...req.lex}
    if(candidate){
     for(let t of Object.keys(req.lex))if(fold(t)===word)delete req.lex[t]
     req.lex[word]='/'+candidate.phones+'/'
@@ -132,13 +165,13 @@ const Readings=(()=>{
    if(candidate&&!m.some(w=>clean(w[0])===word&&w[10]===candidate.phones))throw Error(ui('Kelime eşleşmedi. Tek başına dene.','No match. Try the word alone.'))
    let audio=auditionBuffer({x,m},0,false)
    voice=ctx.createBufferSource();voice.buffer=audio.buffer;voice.connect(ctx.destination)
-   let label=candidate?'B · '+as:'A · '+word
+   let label=candidate?'B · '+as+'  →  /'+candidate.phones+'/':'A · '+word
    status.textContent='▶ '+label
    voice.onended=()=>{voice=null;status.textContent=label}
    voice.start()
-   if(candidate)seen=stamp()
+   if(candidate){seen=stamp();remember()}
   }catch(e){if(seq===ticket)status.textContent=e.message}
-  finally{busy=false;sync()}
+  finally{if(seq===ticket||!listening){busy=false;sync()}}
  }
  const old=btn(ui('▶ A · Şu an','▶ A · Current'),()=>run('current'))
  const trial=btn(ui('▶ B · Dene','▶ B · Try'),()=>run('preview'))
@@ -148,12 +181,16 @@ const Readings=(()=>{
  const together=el('label',ui('Cümle içinde','In context'));together.prepend(inLine)
  inLine.style.cssText='display:inline;width:auto;margin:0 7px 0 0'
  inLine.onchange=edit
- dialog.append(group('r-flex',el('strong',title),btn(ui('Kapat','Close'),()=>dialog.close())),name,context,
- group('r-line',field(ui('Kelime','Word'),term),field(ui('Okunuşu yaz','Spell it as it sounds'),spelling)),
+ const inputField=el('label')
+ inputField.append(fieldName,format,spelling)
+ const close=btn(ui('Kapat','Close'),()=>dialog.close())
+ dialog.append(group('r-flex',el('strong',title),close),name,context,
+ group('r-line',field(ui('Kelime','Word'),term),inputField),hint,
  suggestions,shadow,group('r-flex',together,btn(ui('Durdur','Stop'),()=>{stop();status.textContent=''})),
  group('r-line r-actions',old,trial,learn),status,el('small',ui('B’yi dinle, beğenirsen öğret. Kayıt aynı kelimeyi tüm karakterlerde ve TTS’te değiştirir.','Listen to B before saving. A saved word applies to every character and TTS.')),
  group('r-foot r-flex',list,forget))
- dialog.onclose=stop
+ dialog.onclose=()=>{stop();clearTimeout(suggestTimer)}
+ dialog.oncancel=e=>{if(busy==='save')e.preventDefault()}
  async function open(word){
   let tr=mode().language==='tr'
   term.placeholder=tr?'İstanbul':'technocapital';spelling.placeholder=tr?'is tan bul':'techno capital'

@@ -39,7 +39,7 @@ def normalize(text,quote='literal',numbers='auto',colon='auto',lex=None,stop=0,p
   if not pieces:return expand_chat(content,notes,reserved)
   segments=re.split(r'(?<!\w)('+'|'.join(pieces)+r')(?!\w)',content,flags=re.I)
   return ''.join(part if i%2 else expand_chat(part,notes,reserved) for i,part in enumerate(segments))
- s=plain(unicodedata.normalize('NFC',text),notes,prose).translate(str.maketrans('“”‘’','""'+"''"))
+ s=plain(re.sub(r'(?<=[^\W\d_])[‐‑](?=[^\W\d_])','-',unicodedata.normalize('NFC',text)),notes,prose).translate(str.maketrans('“”‘’','""'+"''"))
  # Delegate only unambiguous fractions and web addresses to the English grammar.
  def special(m):
   piece=m[0].rstrip('.,;!?')

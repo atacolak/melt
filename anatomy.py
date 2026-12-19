@@ -26,6 +26,9 @@ bounds={
  'recover':(0,700,125),'until':(0,2,0),'lag':(25,550,100),'repeat':(1,4,2),
  'delay':(80,1400,380),'ghost':(0,80,32),'seed':(0,2147483647,32)}
 vowel_ranges=('vowel','commaVowel','endVowel','listVowel','asideVowel')
+gap_ranges=('commaTime','sentenceTime','numberTime','paragraphTime')
+for k in gap_ranges:bounds[k]=bounds[k+'Max']=(0,300,100)
+bounds['tailRatio']=(0,100,0)
 for k in vowel_ranges+('asidePitch',):
  bounds[k]=bounds[k+'Max']=(-6,6,0) if k=='asidePitch' else (-60,200,0)
 def config(raw):
@@ -35,7 +38,7 @@ def config(raw):
   x=raw.get(k,v)
   if type(x) not in (int,float) or not lo<=x<=hi:raise ValueError('Aralık dışı · '+k)
   out[k]=float(x) if k=='detail' else int(x)
- for key in vowel_ranges+('asidePitch',):
+ for key in vowel_ranges+gap_ranges+('asidePitch',):
   high=key+'Max'
   if high not in raw:out[high]=out[key]
   if out[key]>out[high]:out[key],out[high]=out[high],out[key]
@@ -85,7 +88,7 @@ def draw(c,key,sym,token):
 
 def active(c,key):return c[key]!=0 or c[key+'Max']!=0
 
-def timing(sym,d,c,series,events=None):
+def timing(sym,d,c,series,events=None,gaps=None):
  orig=d.copy()
  marks=[]; vowels=[]; start=0
  contexts={}
@@ -98,8 +101,25 @@ def timing(sym,d,c,series,events=None):
    add=c['listGap' if j in series else 'comma' if comma else 'phrase']
    if j in aside_marks and not active(c,'asideVowel'):add+=c['asideGap']
    if c['paragraph'] and j==len(sym)-2:add+=c['paragraph']
-   # Keep punctuation continuous, do not stretch a speech waveform.
-   d[j]=max(1,d[j]+round(add/25))
+   # A punctuation token often lasts a single tick. Include only its
+   # adjacent separator, never the next phoneme or a word's final vowel.
+   key='numberTime' if j in series else 'commaTime' if comma else 'sentenceTime'
+   if c.get('paragraphEnd') and j==len(sym)-2 and (c['paragraphTime'],c['paragraphTimeMax'])!=(100,100):
+    key='paragraphTime'
+   stop=j+1+int(sym[j+1:j+2]==' ')
+   ticks=int(orig[j:stop].sum())
+   scale=draw(c,key,sym,j)
+   if (c[key],c[key+'Max'])!=(100,100):
+    total=max(stop-j,round(ticks*scale/100))
+    if stop==j+2:
+     d[j]=min(total-1,max(1,round(total*int(orig[j])/ticks)))
+     d[j+1]=total-d[j]
+    else:d[j]=total
+   else:
+    # Read older profiles with millisecond adjustments until edited.
+    d[j]=max(1,d[j]+round(add/25))
+   if gaps is not None:
+    gaps.append([j,ch,key,scale,ticks*25,int(d[j:stop].sum())*25])
    v=next((i for i in reversed(vowels) if i>=start),None)
    if v is not None:
     key='commaVowel' if comma else 'endVowel'
@@ -205,13 +225,6 @@ def contour(sym,off,source,c,stats=None):
  if c['scope']==4:cuts=[int(off[i]*2) for i in syllables(sym)]
  target_hz=source.copy()
  groups=[]
- axis=np.arange(len(x))
- for j in marks:
-  end=2*off[j];start=2*off[j+1]
-  left=np.where(voiced & (axis<end)&(axis>=end-32))[0]
-  right=np.where(voiced & (axis>=start)&(axis<start+36))[0]
-  if len(left):x[left]+=c['ending']*np.linspace(0,1,len(left))**2
-  if len(right):x[right]+=c['reset']*np.linspace(1,0,len(right))**2
  pivots={};eligible=0
  if c['scope']==5:
   loJump,hiJump=c['jump'],c['jumpMax']
@@ -268,7 +281,7 @@ def contour(sym,off,source,c,stats=None):
    if rate:velocity=max(-rate/80,min(rate/80,velocity))
    y=min(st(490),max(st(65),y+velocity))
    out[i]=2**(y/12)
- if not any(c[k] for k in ('ending','reset','drift','inertia','release','stairs','hyst','overshoot','up','down')) and c['span']==100:out=source.copy()
+ if not any(c[k] for k in ('drift','inertia','release','stairs','hyst','overshoot','up','down')) and c['span']==100:out=source.copy()
  # Work in semitones before the decoder. Preserve unvoiced frames, timing,
  # and every other draw. Do not let the sampled step bias the anchor.
  landings=[]
@@ -311,6 +324,36 @@ def contour(sym,off,source,c,stats=None):
   out[idx]=np.minimum(490,out[idx[0]]*ratio)
   target_hz[idx]=out[idx]
   gestures.append([int(idx[0]),int(idx[-1])+1,comma])
+ # Shape the last / first voiced run after pitch flattening and note
+ # quantisation. The predicted vowel token may end well after actual voicing.
+ boundary=[]
+ if c['ending'] or c['reset']:
+  delta=np.zeros_like(out)
+  for n,j in enumerate(marks):
+   lo=marks[n-1]+1 if n else 1
+   hi=marks[n+1] if n+1<len(marks) else len(sym)-1
+   for key,left,right in [('ending',lo,j),('reset',j+1,hi)]:
+    if not c[key] or left>=right:continue
+    a,b=2*int(off[left]),2*int(off[right])
+    idx=np.flatnonzero(voiced[a:b])+a
+    if not len(idx):continue
+    if key=='ending':idx=idx[::-1]
+    idx=idx[np.abs(idx-idx[0])<24]
+    # Stop before a separate voiced island across a long silence.
+    breaks=np.flatnonzero(np.abs(np.diff(idx))>6)
+    if len(breaks):idx=idx[:breaks[0]+1]
+    if len(idx)<2:continue
+    t=np.linspace(1,0,len(idx))
+    delta[idx]+=c[key]*t*t*(3-2*t)
+    boundary.append([int(idx.min()),int(idx.max())+1,key,c[key]])
+  if boundary:
+   ids=np.flatnonzero(delta)
+   prior=out[ids].copy()
+   out[ids]=np.clip(prior*np.exp2(delta[ids]/12),56,490)
+   target_hz[ids]=out[ids]
+   if stats is not None:
+    stats['boundaryPitch']=boundary
+    stats['boundaryBase']=[ids.tolist(),prior.tolist()]
  if stats is not None:stats.update(questions=gestures,groups=groups,steps=changes,eligible=eligible,landings=landings,target=target_hz.round(1).tolist())
  return out
 
@@ -354,7 +397,10 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
  dur=torch.sigmoid(model.predictor.duration_proj(z)).sum(-1).round().clamp(min=1).long().flatten().cpu().numpy()
  sym='_'+ps+'_'
  vowels=[] if inspect else None
- off,j,marks,orig=timing(sym,dur,c,series,vowels)
+ gaps=[] if inspect else None
+ off,j,marks,orig=timing(sym,dur,c,series,vowels,gaps)
+ if gaps:
+  for e in gaps:e[0]=int(off[e[0]])*2
  if vowels:
   for e in vowels:e[0]=int(off[e[0]])*2
  index=torch.as_tensor(np.repeat(np.arange(len(sym)),dur),device=model.device)
@@ -412,7 +458,7 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
    edge=np.arange(len(layer));win=np.minimum(1,np.minimum(edge,len(layer)-1-edge)/300)
    x[t0:t1]+=layer*win*c['ghost']*.01*c['amount']*.01
    e['ghost']=[t0/24,t1/24]
- out=dict(**stats,vowels=vowels,asr0=a0,asr=movement(A) if inspect else None,base=base.round(1).tolist(),f=F.round(1).tolist(),n=array(n).round(2).tolist(),before=N.round(2).tolist(),
+ out=dict(**stats,vowels=vowels,gaps=gaps,asr0=a0,asr=movement(A) if inspect else None,base=base.round(1).tolist(),f=F.round(1).tolist(),n=array(n).round(2).tolist(),before=N.round(2).tolist(),
           raw=orig.tolist(),ticks=dur.tolist(),event=e,breaks=marks)
  last=len(sym.rstrip(' .,:;!?_ː'))-1
  if last>0 and sym[last] in NUCLEI and dur[last]>orig[last]:

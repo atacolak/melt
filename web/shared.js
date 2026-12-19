@@ -31,7 +31,7 @@ function repeatChance(m,p,g){
  return weightedChance(p[repeatIndex[g]]/100,repeatZipf(m),p[91])
 }
 function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
- let p=e.p,reps={},skipped=[],echo=[],last=trial?.previous??-1e8,prev=-1e8
+ let p=e.p,reps={},odds={},skipped=[],echo=[],last=trial?.previous??-1e8,prev=-1e8
  function add(i,at,from,end,label){
   let start=from+(p[37]===5?0:p[39]),len=p[37]===5?end-start:Math.min(end-start,p[28]*(1-e.chance(i,639)*p[38]/100))
   if(len<1||at-prev<p[54]*1000)return
@@ -39,8 +39,23 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
  }
  if(!dry)meta.forEach((m,i)=>{
   if(!p[86]&&!/\d/.test(m[0])){
-   let options=pairs(m).filter(([g,ph,off],j)=>(!restricted||phones.has(ph)===(restricted===1))&&e.chance(i,155+j*183)<repeatChance(m,p,g))
-   if(options.length){let b=reps[i]=options[Math.floor(e.chance(i,328)*options.length)].slice()}
+   let options=[],miss=1,adjustedMiss=1
+   pairs(m).forEach((pair,j)=>{
+    const [g,ph]=pair
+    if(restricted&&phones.has(ph)!==(restricted===1))return
+    const base=p[repeatIndex[g]]/100,adjusted=repeatChance(m,p,g)
+    const roll=e.chance(i,155+j*183)
+    if(trial?.inspect){miss*=1-base;adjustedMiss*=1-adjusted}
+    if(roll<adjusted)options.push({pair,base,adjusted,roll})
+   })
+   if(options.length){
+    const chosen=options[Math.floor(e.chance(i,328)*options.length)]
+    reps[i]=chosen.pair.slice()
+    // Keep the source draw even when the tape moves into a vowel.
+    // Word odds describe eligibility before vowel and spacing gates.
+    if(trial?.inspect)odds[i]={...chosen,word:1-miss,wordAdjusted:1-adjustedMiss,
+     zipf:repeatZipf(m),unknown:m[12]?.[0]===0,bias:p[91],tape:p[84]}
+   }
   }
   if(!p[26]||e.chance(i,777)>=likelihood(m,p))return
   if(p[37]===5){add(i,m[1],m[1],m[2],m[0]);return}
@@ -93,16 +108,20 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
   }
  }
  echo.sort((a,b)=>a.at-b.at)
- return {reps,echo,skipped,conflicts}
+ return {reps,echo,skipped,conflicts,odds}
 }
 
 const MeltLayers=(()=>{
 const voices=["Kore","Onyx","Heart","Echo","Emma","George","Sarah","Sky","Michael","Alice","Lewis","Bella","Nova","Fenrir"],codec=/^p\d+$/
 const articulationRanges=['vowel','commaVowel','endVowel','listVowel','asideVowel','asidePitch']
+const timingRanges=['commaTime','sentenceTime','numberTime','paragraphTime']
+const timingPreset=(min,max)=>Object.fromEntries(timingRanges.flatMap(k=>[[k,min],[k+'Max',max]]))
 const buildGroups=()=>[
 [ui("Perde","Pitch"),ui("Konuşurken ton ne zaman değişsin?","When should the pitch change?"),ui("Basamak, ana vurgudan önce hece varsa kelimeyi iki tona böler. İki ucu eşitleyerek sabit bir sıçrama da seçebilirsin.","A step can occur before the main stress when there is a preceding syllable."),[
 [ui("Basamak","Step"),{scope:5,follow:100,span:14,jump:-4,jumpMax:-4}],[ui("Değişken","Variable"),{scope:5,follow:100,span:14,jump:-8,jumpMax:5,stepChance:65}],[ui("Kelime","Word"),{scope:3,follow:90,span:15}],[ui("Hece","Syllable"),{scope:4,follow:90,span:15}],[ui("Cümle","Sentence"),{scope:1,follow:90,span:15}],[ui("Düz · 165 Hz","Flat · 165 Hz"),{center:165,span:0,follow:0,scope:0}],['Model',{span:100}]],[
-['questionScope',ui("Soru tonlaması","Question tone"),[ui("Kapalı","Off"),ui("Tüm sorular","All questions"),ui("Virgülden sonra","After a comma"),ui("Virgülsüz sorular","Without a comma")],1,ui("Soru işaretinden önceki son kelimeyi işler. Virgül için aynı cümlede ve pasajda virgül arar. Duraklar kapalıyken de çalışır.","Shape the last word before a question mark. Comma rules look within this sentence and passage. Works with Pauses off.")],
+['ending',ui("Duraktan önce ton","Pitch before pause"),-7,7,0,' st',ui("Duraktan önceki son sesli bölümde seçilen aralığa kayar. 0 değişimi kapatır.","Bend the last voiced sound into the break. Listen to the end of the word before punctuation.")],
+['reset',ui("Duraktan sonra ton","Pitch after pause"),-7,7,0,' st',ui("Aynı pasajda sonraki söz seçilen tonda başlar, kendi perdesine döner.","Restart the next phrase above or below its pitch, then settle. Needs speech after the break in this take.")],
+['questionScope',ui("Soru tonlaması","Question tone"),[ui("Kapalı","Off"),ui("Tüm sorular","All questions"),ui("Virgülden sonra","After a comma"),ui("Virgülsüz sorular","Without a comma")],1,ui("Soru işaretinden önceki son kelimeyi işler. Virgül için aynı cümlede ve pasajda virgül arar.","Shape the last word before a question mark. Comma rules look within this sentence and passage.")],
 ['questionChance',ui("Uygulama şansı","Probability"),0,100,100,'%',ui("Her uygun soru için ayrı karar. Aynı pasaj ve desenle karar sabit kalır. %0 tasarımdaki olağan tonu korur.","One repeatable draw per eligible question and passage. At 0% the normal pitch design plays.")],
 ['questionShape',ui("Soru eğrisi","Question shape"),[ui("Yüksel","Rise"),ui("Basamak","Step"),ui("Yüksel ve dön","Rise and settle")],0,ui("Yüksel tizde biter. Basamak iki nota arasında geçer. Yüksel ve dön kelimenin içinde tepe yapar.","Rise finishes high. Step shifts between two notes. Rise and settle peaks inside the word.")],
 ['questionLift',ui("Yükselme","Lift"),0,9,4,' st',ui("Başlangıç notasından itibaren yarım ses. Tavan etkinse artış sınırlanır. 0 hareketi kapatır.","Semitones above the starting note, subject to the ceiling. Zero bypasses the gesture.")],
@@ -129,24 +148,21 @@ const buildGroups=()=>[
 ['hyst',ui("Notayı tut","Hold note"),0,300,0,' ct',ui("Artırınca küçük perde değişimlerini görmezden gelir. Yeni notaya geçmek zorlaşır.","Ignore smaller pitch deviations before changing notes.")],
 ['overshoot',ui("Hedefi aş","Overshoot"),0,60,0,'%',ui("Artırınca ses, yükselirken veya alçalırken hedefi biraz geçip geri gelebilir.","Allow the pitch to move beyond its target before settling.")],
 ['release',ui("Geri dönüş süresi","Return time"),0,500,0,' ms',ui("Artırınca sıra dışı bir tondan normal perdeye dönüş uzar.","Increase for a slower return to the intended pitch.")]]],
-[ui("Duraklar","Pauses"),ui("Nerede ne kadar beklesin?","Where should the voice wait?"),ui("0 ms modelin tahminini korur. Sesli beklemeler için Söyleyiş → Ünlüler. Aşağıdaki aralıklar noktalama süresini değiştirir.","Zero keeps model timing. For voiced holds use Articulation → Vowels. Gap controls change punctuation duration."),[
-[ui("Modelin ritmi","Model timing"),{rate:100}],[ui("Askıda","Suspend"),{lengthen:60,ending:0,reset:-2,phrase:100}],[ui("Keskin","Sharp"),{lengthen:-35,ending:-3,reset:3,comma:50}],[ui("Liste","List"),{comma:25,listGap:200,phrase:125}],[ui("Ağır","Heavy"),{rate:88,phrase:100,lengthen:40}]],[
-['rate',ui("Okuma hızı","Reading speed"),70,135,100,'%',ui("Artırınca model sesleri daha kısa okur. Dinleme hızı yalnızca oynatmayı değiştirir.","Higher values shorten the model’s speech units.")],
-['phrase',ui("Cümle arası","Sentence gap"),-100,250,0,' ms',ui("Artı değer nokta, soru ve ünlemde daha çok zaman ayırır. Eksi değer kısaltır.","Add time after a full stop, question mark or exclamation mark."),25],
-['comma',ui("Virgülde bekle","Comma gap"),-100,250,0,' ms',ui("Artı değer cümle içindeki noktalama işaretlerinde okumayı bekletir. Sayı dizilerinin ayrı ayarı var.","Adjust pauses within a sentence."),25],
-['listGap',ui("Sayıların arası","Number gap"),-100,250,0,' ms',ui("Sayı listesindeki virgüllerde normal virgül ayarının yerini alır.","Adjust the pauses between numbers in a list."),25],
-['paragraph',ui("Paragraf arası","Paragraph gap"),-100,400,0,' ms',ui("Sonraki pasaj yeni paragrafsa bu süre son durağa eklenir. Eksi değer beklemeyi kısaltır.","Add space when the next passage opens a paragraph."),25],
-['lengthen',ui("Son ünlüyü uzat","Stretch last vowel"),-60,180,0,'%',ui("Artırınca duraktan hemen önceki son ünlü uzar. Eksi değer daha kesik bir bitiş verir.","Lengthen the vowel leading into a pause.")],
-['asideGap',ui("Ara söz aralığı","Aside gap"),-100,250,0,' ms',ui("İngilizcede algılanan ara sözün iki virgülüne de eklenir. Liste ve sayı aralığından bağımsızdır.","Adjust both commas around a detected English aside. This is added to the ordinary comma setting."),25],
-['asideTone',ui("Ara söz tonu","Aside pitch"),-6,6,0,' st',ui("Yalnızca ara sözü kaydırır. −2 yarım sesle başla. İki ayar da sıfırken algılama kapanır.","Shift only the English aside. Try −2 semitones. Set both aside controls to zero to bypass detection.")],
-['ending',ui("Duraktan önce ton","Pitch before pause"),-7,7,0,' st',ui("Eksi tonun aşağı inmesini, artı yükselmesini sağlar. Doğal tonlama azsa fark küçülür.","Negative values lower the pitch into a stop. Positive values raise it.")],
-['reset',ui("Duraktan sonra ton","Pitch after pause"),-7,7,0,' st',ui("Eksi yeni söze daha kalın, artı daha ince başlatır. Etki ilk seslerde söner.","Set how high the next phrase begins.")]]],
+null, // Retired slot 2. Keep the other saved layer IDs stable.
 [ui("Söyleyiş","Articulation"),ui("Kelimeler ne kadar belirgin olsun?","How distinct should words be?"),ui("Ünlü süresi değişince Kokoro tonlamayı yeni ritme göre hesaplar. Sesleri ayırt et ayarı ise süreleri korur.","Changing vowel length makes Kokoro recompute intonation. Phonetic detail keeps timing intact."),[
 ['%0',{detail:0}],['%0,1',{detail:.1}],['%0,5',{detail:.5}],['%1',{detail:1}],['%100',{detail:100}],[ui("Yuvarla","Round"),{memory:52}],[ui("Seviyeyi düzleştir","Flatten dynamics"),{n:0}],[ui("Vurguyu uzat","Stretch stress"),{vClass:1,vowel:100,vowelMax:100}],
 [ui("Ara söz","Asides"),{asideVowel:35,asideVowelMax:80,asidePitch:-3,asidePitchMax:-1}],
 [ui("Uzun ara söz","Long asides"),{asideVowel:80,asideVowelMax:135,asidePitch:-3,asidePitchMax:-1}],
+[ui("Esnek zamanlama","Flexible timing"),timingPreset(80,125)],
+[ui("Modelin zamanlaması","Model timing"),{...timingPreset(100,100),rate:100}],
 [ui("Akıcı bitiş","Flowing endings"),{commaVowel:25,commaVowelMax:50,endVowel:10,endVowelMax:40,listVowel:5,listVowelMax:20}],
 [ui("Bağlamı sıfırla","Clear context"),Object.fromEntries(articulationRanges.slice(1).flatMap(k=>[[k,0],[k+'Max',0]]))]],[
+['rate',ui("Okuma hızı","Reading speed"),70,135,100,'%',ui("Konuşma seslerini değiştirir. Noktalama model süresini kullanır.","Scale speech durations independently of punctuation timing.")],
+['commaTime',ui("Virgül","Comma"),0,300,100,'%',ui("Virgül, iki nokta veya noktalı virgül ve ardından gelen ayırıcının model süresi.","Scale the model time for a comma, colon or semicolon and its separator.")],
+['sentenceTime',ui("Cümle","Sentence"),0,300,100,'%',ui("Nokta, ünlem veya soru işaretindeki model süresini ölçekler.","Scale time at a full stop, exclamation mark or question mark.")],
+['numberTime',ui("Sayı dizisi","Number list"),0,300,100,'%',ui("En az üç sayılık virgüllü dizilerdeki ayırıcıları ölçekler.","Scale the separators between three or more comma-separated numbers.")],
+['paragraphTime',ui("Paragraf","Paragraph"),0,300,100,'%',ui("Yeni satırdan önceki son noktalama için kullanılır. 100–100 cümle ayarını korur.","Scale the last punctuation before a new paragraph. 100–100 keeps sentence timing.")],
+...timingRanges.map(k=>[k+'Max',k,0,300,100,'%']),
 ['detail',ui("Sesleri ayırt et","Phonetic detail"),0,100,100,'%',ui("%0’da fonetik ayrıntılar ortalamaya iner. İlk yarıda %0–1 arasını ince ayarlarsın. %100 modelin tüm ayrıntılarını korur.","0% blends phonetic features towards their mean. The first half of this dial covers 0–1%. 100% keeps all detail.")],
 ['memory',ui("Sesleri kaynaştır","Blend sounds"),0,130,0,' ms',ui("Artırınca komşu sesler birbirine karışır. Fazlası ünsüzleri bulanıklaştırabilir.","Blend adjacent sounds. Too much can blur consonants.")],
 ['n',ui("Modelin seviye hareketi","Model dynamics"),0,100,100,'%',ui("Azaltınca modelin N sinyalindeki değişimler düzleşir. Bu ayar ses yüksekliğini doğrudan kontrol etmez.","Reduce variation in the model’s N signal. Output gain is independent.")],
@@ -183,6 +199,7 @@ const buildGroups=()=>[
 ['oscHold',ui("Notayı tut","Hold note"),0,300,0,' ms',ui("Örneğin 100 ms boyunca tek notada kalır, sonra yeni tonu alır. Kelimeler akmaya devam eder. 0 ms’de sürekli izler.","Hold a note for a fixed interval before updating. Zero tracks continuously."),25],
 ['noise',ui("Gürültü karıştır","Noise mix"),0,100,0,'%',ui("Artırınca titreşime daha çok kumlu, hışırtılı ses karışır.","Blend grainy noise into the vibration.")],
 ['jitter',ui("Rastgele titreşim","Pitch jitter"),0,100,0,'%',ui("Artırınca perde kısa ve rastgele sapmalar yapar. Sıfırda bu sapmalar kapanır.","Introduce brief random changes in pitch. Zero disables jitter.")],
+['tailRatio',ui("Ünlü kuyruğu","Vowel tail"),0,100,0,'%',ui("Uzayan son ünlüden sonra tıslama saptanırsa osilatör devam eder. Oran, ölçülen ünlü çekirdeğine göredir. 0 mevcut korumayı kullanır.","On a detected hiss after a stretched open vowel, sustain the carrier for a share of the measured vowel core. 0 keeps the original hiss control.")],
 ['partials',ui("Üst sesler","Harmonics"),1,52,52,'',ui("Azaltınca titreşimin üst frekansları azalır. Ses daha yalın ve yuvarlak gelebilir.","Lower counts cut upper harmonics, especially on low notes.")],
 ['tilt',ui("Koyu ↔ parlak","Dark ↔ bright"),-10,10,0,ui(" dB/okt"," dB/oct"),ui("Eksi değer alt frekansları, artı değer üst frekansları öne çıkarır. Orta nokta 1 kHz.","Negative values favour bass and positive values favour treble. Pivot at 1 kHz.")]]],
 [ui("Rezonans","Resonance"),ui("Ünlüler ne kadar seçilsin?","How distinct should vowels sound?"),ui("Aynı notayı “a” veya “i” gibi duymamızı sağlayan ses dağılımını değiştirir. Önce makine payını artır.","The spectral envelope gives vowels their shape at the same pitch. Raise the machine mix first."),[
@@ -231,11 +248,30 @@ const groups=buildGroups()
 const base={seed:32,mode:0,where:28,trShift:0,trRhythm:0,trDecoder:0},baseMix=defaults.slice()
 Object.assign(baseMix,{0:0,1:0,6:0,7:0,10:0,11:0,12:0,13:0,14:0,15:0,16:0,18:0,19:0,21:100,22:0,23:0,25:0,34:0})
 for(let i=10;i<=22;i++)baseMix[i+47]=baseMix[i]
-for(let g of groups)for(let [k,name,min,max,d] of g[4])if(!codec.test(k))base[k]=Array.isArray(min)?max:d
+for(let g of groups)if(g)for(let [k,name,min,max,d] of g[4])if(!codec.test(k))base[k]=Array.isArray(min)?max:d
 baseMix[87]=baseMix[35]
 const keyset=i=>i===4?['weights','trShift','trRhythm','trDecoder']:groups[i][4].map(x=>x[0])
 
-const order=[4,2,3,0,1,5,6,7,8]
+const order=[4,3,0,1,5,6,7,8]
+const validLayer=i=>i===2||order.includes(i)
+// Bypass in old saves must be resolved before the retired layer disappears.
+// Never wake up dormant values such as a 90% rate or +100 ms comma.
+const legacyTiming=['comma','phrase','listGap','paragraph','asideGap','lengthen','asideTone']
+function migrate(design,off=[]){
+ const d={...design}
+ if(new Set(off).has(2)){
+  for(const k of [...legacyTiming,'ending','reset'])delete d[k]
+  d.rate=100
+ }
+ if(d.asideTone&&!d.asidePitch&&!d.asidePitchMax)d.asidePitch=d.asidePitchMax=d.asideTone
+ delete d.asideTone
+ for(const k of articulationRanges)d[k+'Max']??=d[k]??0
+ for(const k of timingRanges){
+  d[k]??=100
+  d[k+'Max']??=d[k]
+ }
+ return d
+}
 const solo=id=>voices.map((_,i)=>i===id?10000:0)
 // Convert the two old lerps into exact hundredths of a percent.
 function weightsOf(v,voice){
@@ -247,21 +283,22 @@ function weightsOf(v,voice){
  return a
 }
 function effective(design,values,off){
- let d={questionScope:base.questionScope,...design,trimTail:0},p=values.slice()
- for(const k of articulationRanges)d[k+'Max']??=d[k]??0
+ let d={questionScope:base.questionScope,...migrate(design,off),trimTail:0},p=values.slice()
  for(let i of off){
   if(!order.includes(i))continue
   for(let k of keyset(i)){
    if(codec.test(k))p[+k.slice(1)]=baseMix[+k.slice(1)]
    else if(k!=='where')d[k]=base[k]
   }
+  if(i===3)for(const k of legacyTiming)delete d[k]
   if(i===0)d.questionScope=0
   if(i===4){delete d.weights;d.blend=0;d.color=0}
   if(i===7){p[86]=1;d.mode=0}
  }
+ if(!p[11])d.tailRatio=0
  return {design:d,values:p}
 }
-return {voices,groups,buildGroups,articulationRanges,base,baseMix,keyset,order,solo,weightsOf,effective}
+return {voices,groups,buildGroups,articulationRanges,timingRanges,legacyTiming,validLayer,migrate,base,baseMix,keyset,order,solo,weightsOf,effective}
 })()
 
 if(typeof module!=='undefined')module.exports={MeltLayers,makePlan,pairs,repeatChance}

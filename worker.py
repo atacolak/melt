@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError as exc:
  if exc.name!='turkish':raise
  turkish=None
-from mixland import render_audio
+from mixland import render_audio,vowel_core
 import numpy as np,soundfile as sf
 base=Path(os.environ.get('MELT_MODEL_DIR', Path.home()/'.local/share/melt-kokoro/en'))
 if not (base/'config.json').is_file():raise SystemExit('Run python fetch_model.py before starting MELT')
@@ -42,44 +42,6 @@ def suggest(term,lang='en'):
   if min(a,b)>=2.6:choices.append((min(a,b),left+' '+right))
  return [s for _,s in sorted(choices,reverse=True)[:2]]
 
-def vowel_core(ph,samples):
- # Use vowel times as bounds, not as exact acoustic landmarks. Score
- # contiguous 25 ms windows on the dry decoder signal, 5 ms apart.
- best=0.;core=None
- for phone,l,h in ph:
-  name=phone.strip('ˈˌ')
-  if not name or name[0] not in anatomy.NUCLEI or name in ('ə','ᵊ','ɐ') or h-l<75:continue
-  y=samples[max(0,l*24):h*24:4]
-  if len(y)<450:continue
-  frames=np.lib.stride_tricks.sliding_window_view(y,150)[::30]
-  frames=frames-frames.mean(1,keepdims=True)
-  rms=np.sqrt(np.mean(frames**2,axis=1))
-  # Real cepstral peaks are not required. Reject noise and closures via
-  # autocorrelation at plausible pitch periods (signal decimated to 6 kHz).
-  spec=np.fft.rfft(frames,320)
-  ac=np.fft.irfft(spec.real**2+spec.imag**2,320)[:,0:76]
-  strength=(ac[:,15:]/(ac[:,0:1]+1e-9)*150/(150-np.arange(15,76))).max(1).clip(0,1)
-  quality=np.minimum(1,rms/.075)*strength
-  valid=(rms>.023)&(strength>.40)&(quality>.28)
-  edges=np.flatnonzero(np.diff(np.r_[False,valid,False])).reshape(-1,2)
-  for a,b in edges:
-   left=max(10,int(a)*5+5);right=min(h-l-5,int(b)*5+15)
-   if right-left<36:continue
-   score=float(quality[a:b].mean())*min(1,(right-left)/72)*(1.35 if 'ˈ' in phone else 1)
-   if score>best:
-    best=score;core=[name,int(l-ph[0][1]+left),int(right-left)]
- if core:
-  # Relative to the loudest 25 ms in the same word. A fixed analysis
-  # window keeps this filter stable when the playback grain length moves.
-  _,offset,size=core
-  start=ph[0][1]*24
-  word=samples[start:ph[-1][2]*24]
-  mid=24*offset+12*size
-  half=min(600,12*size)
-  ref=word[:len(word)//600*600].reshape(-1,600).std(1).max()
-  strength=word[mid-half:mid+half].std()
-  core.append(round(max(0.,20*float(np.log10((ref+1e-7)/(strength+1e-7)))),2))
- return core
 def info(w,ph,samples,lang):
  name=(turkish.lower(w[0]) if lang=='tr' else w[0].lower()).strip(marks+'“”"')
  name=name.strip('()[]{}./').replace('’',"'")
@@ -234,7 +196,8 @@ def run(req):
    ref=ref.clone()
    ref[:,128:]=ref[:,128:].lerp(nisan[len(ps)-1,:,128:],controls['trRhythm']/100)
   seed=controls['seed']
-  if not req.get('paragraphEnd'):controls['paragraph']=0
+  controls['paragraphEnd']=bool(req.get('paragraphEnd'))
+  if not controls['paragraphEnd']:controls['paragraph']=0
   nums={i for i,w in enumerate([a for a in events if a[0].endswith(',')]) if w[9]=='sayı'}
   limits={v.start()+1 for i,v in enumerate(re.finditer(',',ps)) if i in nums}
   if asides:

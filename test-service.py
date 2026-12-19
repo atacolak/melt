@@ -26,5 +26,19 @@ def test():
   except ValueError:pass
   else:raise AssertionError('stale edit not rejected')
   assert not update('remove')['entries']
+  req=dict(term='Anti‑Cyberian',format='phonetic',spelling='/ˌænti saɪˈbɪɹiən/')
+  phon=server.dictionary(dict(action='preview',**req))
+  assert phon['term']=='anti-cyberian' and phon['phones']=='ˌæntisIˈbɪɹiən'
+  assert not update('list')['entries']
+  entries=server.dictionary(dict(action='save',**req))['entries']
+  for link in ('-','‐','‑'):
+   assert server.effective(dict(text='anti'+link+'cyberian.'),entries)['lex']=={'anti-cyberian':'/ˌæntisIˈbɪɹiən/'}
+  for other in ('anti cyberian','anticyberian','anti-cyberians','anti—cyberian','cyberian'):
+   assert not server.effective(dict(text=other),entries)['lex']
+  for text in ('//','..','⚠','x, y','?','ˌ'):
+   try:server.dictionary(dict(req,action='save',spelling=text))
+   except ValueError:pass
+   else:raise AssertionError(text)
+  assert update('list')['entries']==entries
  print('OK • phrase boundaries, preview, exact match, overrides, conflict, deletion')
 if __name__=='__main__':test()

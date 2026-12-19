@@ -8,9 +8,8 @@ A character is a repeatable set of synthesis and mix settings. It needs no retra
 | --- | --- | --- |
 | Text | The front end normalizes text, expands numbers, applies pronunciation preferences and produces phonemes. | The word itself and its syllable boundaries. |
 | Fusion | One donor supplies the prosodic style vector. A weighted mixture supplies the decoder timbre vector. | Who appears to speak, separately from the cadence. |
-| Pauses | Edit predicted durations and punctuation gaps. | How long the voice waits at a clause boundary. |
-| Articulation | Adjust vowel length, phonetic detail and smoothing of the acoustic representation. | Vowels holding longer while consonants remain legible. |
-| Pitch | Reshape the model's fundamental frequency. Apply the optional ceiling after motion. | How high the voice starts and where notes settle. |
+| Articulation | Scale predicted breaks, reading speed, vowel length, phonetic detail and smoothing of the acoustic representation. | Vowels holding longer while consonants remain legible. |
+| Pitch | Reshape the model's fundamental frequency and the approach to each break and restart. Apply the optional ceiling after motion. | How high the voice starts and where notes settle. |
 | Motion | Control pitch transitions, inertia, quantization, hysteresis and overshoot. | Whether the voice slides or steps between notes. |
 | Vibration | An oscillator follows the designed pitch. Resonance shapes how the machine channel carries the speech spectrum. | The mechanical texture and whether it persists through word endings. |
 | Stutter | Plan repeats from phoneme candidates, probabilities, word frequency, minimum gaps and a seed. | Which syllable catches, and how a tape repeat differs from a longer vowel. |

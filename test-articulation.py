@@ -40,3 +40,41 @@ for seed in range(60):
         assert ranges[key]<=pct<=ranges[key+'Max'] and ms%25==0
     assert -4<=asides[0][3]<=-1 and not any(delta for _,delta in marks)
 print('PASS: legacy timing, precedence, seeded vowel and pitch draws, unchanged gaps')
+
+def rhythm(**values):
+    s='_a, a, a. a!_'
+    c=config(values)
+    c['paragraphEnd']=True
+    d=np.full(len(s),4)
+    gaps=[]
+    off=timing(s,d,c,{5},gaps=gaps)[0]
+    return d,gaps,off
+
+basic=rhythm()
+assert np.all(basic[0]==4)
+scaled=rhythm(commaTime=150,numberTime=75,sentenceTime=50,paragraphTime=200)
+assert [row[2:] for row in scaled[1]]==[
+    ['commaTime',150,200,300],['numberTime',75,200,150],
+    ['sentenceTime',50,200,100],['paragraphTime',200,100,200]]
+assert [d for d,c in zip(scaled[0],'_a, a, a. a!_') if c=='a']==[4]*4
+assert rhythm(commaTime=0)[0].min()==1
+draws=[rhythm(seed=i,commaTime=80,commaTimeMax=150)[1][0][3] for i in range(15)]
+assert min(draws)>=80 and max(draws)<=150 and len(set(draws))>10
+assert rhythm(commaTime=80,commaTimeMax=150,seed=4)[1][0][3]==draws[4]
+
+# The last voiced frame is far from punctuation in the duration plan.
+s='_a, a._'
+off=np.arange(len(s)+1)*40
+track=np.zeros(off[-1]*2)
+track[80:115]=track[345:390]=165
+def bend(**kw):
+    return contour(s,off,track,config(dict(span=0,stairs=300,follow=100,**kw)))
+neutral=bend()
+for shift in [-7,7]:
+    left=bend(ending=shift)
+    right=bend(reset=shift)
+    assert np.isclose(12*np.log2(left[114]/neutral[114]),shift)
+    assert np.isclose(12*np.log2(right[345]/neutral[345]),shift)
+    assert np.array_equal(right[:345],neutral[:345])
+    assert not np.any(left[track==0]) and not np.any(right[track==0])
+print('PASS: proportional model timing, pitch restart and approach across silent tails')

@@ -53,3 +53,24 @@ assert len(y)==len(x) and 'deess' in trace
 assert np.array_equal(y[:8300],vowel[:8300])
 assert y[11500:14000].std()<burst[11500:14000].std()*.03
 print('PASS: question scope, probability, shape, unvoiced spans, oscillator, vowel release')
+
+# A ratio follows the periodic core. Do not add a note on a clean release
+# or replace an actual fricative, regardless of its high-band energy.
+def held(signal,share,open_vowel=True):
+    tr={'groups':[]}
+    if open_vowel:tr['openVowel']=1
+    y,_=render_audio(signal,[4,27,8,1],np.where(t<.35,180.,0.)[::300],
+        'i.',[('me','i'),('.','.')],'take',config(dict(tailRatio=share)),tr)
+    return y,tr
+a,first=held(x,35)
+b,second=held(x,65)
+assert a.shape==b.shape==(24000,2)
+assert first['vowelTail'][2]<second['vowelTail'][2]
+assert abs(second['vowelTail'][1]*.65-second['vowelTail'][2])<=2.5
+assert np.array_equal(a[:7000],b[:7000])
+assert b[9030:9870,1].std()>a[9030:9870,1].std()
+for signal,op in [(vowel,True),(x,False)]:
+    dry,_=held(signal,0,op)
+    wet,info=held(signal,65,op)
+    assert 'vowelTail' not in info and np.array_equal(dry,wet)
+print('PASS: proportional carrier tail, unchanged clean and fricative endings')

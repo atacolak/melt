@@ -1,5 +1,5 @@
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
-import re,hashlib,tempfile,secrets
+import re,hashlib,tempfile,secrets,unicodedata
 import wave,io,subprocess,json,threading,os,struct,select,time
 from pathlib import Path
 import shlex,sys
@@ -64,7 +64,12 @@ def speech_mode(req):
  if lang not in ('en','tr') or engine not in ('kokoro','kikiri','kikiri-nisan') or (lang=='en' and engine!='kokoro'):
   raise ValueError('Use en with kokoro, or tr with kokoro, kikiri or kikiri-nisan.')
  return dict(language=lang,engine=engine)
+def hyphens(text):
+ # Treat the Unicode hyphen and non-breaking hyphen like their keyboard
+ # equivalent inside words. Dashes between clauses remain punctuation.
+ return re.sub(r'(?<=[^\W\d_])[‐‑](?=[^\W\d_])','-',text)
 def fold(text,tr):
+ text=hyphens(text)
  return (text.translate(str.maketrans('Iİ','ıi')) if tr else text).casefold().replace('’',"'")
 def state(entries,tr=False):
  revision=hashlib.sha256(json.dumps(entries,sort_keys=True).encode()).hexdigest()[:20]
@@ -74,17 +79,36 @@ def effective(req,entries):
  tr=speech_mode(req)['language']=='tr'
  local=req.get('lex',{})
  if not isinstance(local,dict) or len(local)>24:raise ValueError('Invalid local dictionary')
+ if isinstance(req.get('text'),str):req['text']=hyphens(req['text'])
  if not entries:return req
  tokens=set(re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*",fold(req.get('text',''),tr)))
  rows=state(entries,tr)['entries']
  # A Turkish spelling is portable across both front ends. Its phonemes
  # may differ, so resolve it with the selected engine on each utterance.
- req['lex']={**{k:(v['spelling'] if tr else '/'+v['phones']+'/') for k,v in rows.items() if k in tokens},
+ req['lex']={**{k:(v['spelling'] if tr and v.get('format')!='phonetic' else '/'+v['phones']+'/') for k,v in rows.items() if k in tokens},
              **{fold(k.strip(),tr):v for k,v in local.items()}}
  return req
-def resolve(term,as_text,mode):
+def parse_phones(text,tr):
+ value=unicodedata.normalize('NFC',text.strip())
+ if value.startswith('/') and value.endswith('/'):value=value[1:-1]
+ if len(value)>78 or not re.fullmatch(r"[a-zAIOQSTWYɑɐɒæɔɖðʤəɚɝɛɜɟɡɥɨɪʝɯɰŋɳɲɴøɸθœɹɾɻʁɽʂʃʈʧʊʋʌɣɤχʎʒʔˈˌːʰʲᵻᵊ͡. ]+",value):
+  raise ValueError("Use IPA or Kokoro symbols, e.g. /tˈɛknoʊ/.")
+ value=value.replace('͡','').replace(' ','').replace('.','').replace('g','ɡ')
+ if not tr:
+  for source,target in [('tʃ','ʧ'),('dʒ','ʤ'),('aɪ','I'),('eɪ','A'),('ɔɪ','Y'),('oʊ','O'),('əʊ','Q'),('aʊ','W'),('ɝ','ɜɹ'),('r','ɹ')]:
+   value=value.replace(source,target)
+ if not value.strip('ˈˌːʰʲ') or value.endswith(('ˈ','ˌ')):raise ValueError('Expected a pronounced sound.')
+ return value
+def resolve(term,as_text,mode,fmt='spelling'):
  tr=mode['language']=='tr'
  allowed="A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû" if tr else "A-Za-z"
+ if fmt not in ('phonetic','spelling'):raise ValueError('Use spelling or phonetic.')
+ if fmt=='phonetic':
+  phones=parse_phones(as_text,tr)
+  code,raw=submit(dict(text=term,preview=True,lex={term:'/'+phones+'/'},**mode))
+  if code!=200:raise ValueError(raw.decode())
+  if json.loads(raw)['phonemes']!=phones:raise ValueError('Choose one word or hyphenated term.')
+  return dict(term=term,spelling=as_text,format=fmt,phones=phones)
  if not isinstance(as_text,str) or not re.fullmatch(f"[{allowed}][{allowed} '-]{{0,78}}",as_text):
   raise ValueError('Okunuşu Türkçe harflerle yaz.' if tr else 'Write the pronunciation in ordinary English words.')
  code,raw=submit(dict(text=as_text,preview=True,**mode))
@@ -111,7 +135,9 @@ def dictionary(req):
    options=json.loads(raw)
   return dict(term=term,suggestions=options,saved=read_book().get(key))
  if action in ('preview','save'):
-  row=resolve(term,req.get('spelling','').strip(),mode)
+  spelling=req.get('spelling','')
+  if not isinstance(spelling,str):raise ValueError('Invalid pronunciation')
+  row=resolve(term,spelling.strip(),mode,req.get('format','spelling'))
   if action=='preview':return row
  elif action!='remove':raise ValueError('Unknown action.')
  with book_guard:
