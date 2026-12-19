@@ -676,6 +676,16 @@ function arrangeFields(){
   if(bank.children.length>1)pair.append(bank)
  }
  area.prepend(pair)
+ if(tab===0){
+  const bank=node('div','','banks questions')
+  for(const [title,...keys] of [[ui('Sorular','Questions'),'questionScope','questionChance'],[ui('Hareket','Contour'),'questionShape','questionLift','questionMs']]){
+   const side=node('div','','bank')
+   side.append(node('h3',title))
+   for(const key of keys)if(rows.has(key))side.append(rows.get(key))
+   if(side.children.length>1)bank.append(side)
+  }
+  area.append(bank)
+ }
 }
 
 function panel(){
@@ -708,7 +718,7 @@ function panel(){
  if(!$('qp11'))$('machineMix').append(makeField(groups[5][4][0],true))
  controls=controls.filter(r=>r[0]!=='p11')
  if(tab===0){
-  let keys=['limitPitch','pitchCeiling','scope','span','stepChance','jump','landing','follow','center','drift']
+  let keys=['limitPitch','pitchCeiling','scope','span','stepChance','jump','landing','follow','center','drift','questionScope','questionShape','questionLift','questionChance','questionMs']
   controls=keys.map(k=>controls.find(r=>r[0]===k))
  }
  $('fields').replaceChildren()
@@ -718,6 +728,7 @@ function panel(){
  if(tab===5){controls=[];oscillatorEditor()}
  for(let [key,title,min,max,d,unit,help,step] of controls){
   if(['jump','jumpMax','stepChance','stepSeed'].includes(key)&&cfg.scope!==5)continue
+  if(key.startsWith('question')&&key!=='questionScope'&&!cfg.questionScope)continue
   if(key==='pitchCeiling'&&!cfg.limitPitch)continue
   if(key==='jumpMax'||key==='stepSeed'||key==='oscHigh'||(key==='oscLow'&&!cfg.autoOsc)||(key==='root'&&cfg.autoOsc))continue
   $('fields').append(makeField([key,title,min,max,d,unit,help,step]))
@@ -812,6 +823,16 @@ function detailStatus(){
  if(selection)steps.sort((a,b)=>+close(b[0])-+close(a[0]))
  let held=T.landings?.find(([l,r])=>!selection||selection[0]<r/80&&selection[1]>l/80)
  if(tab===0||tab===1){
+ if(tab===0)for(let [a,b] of (T.questions||[]).slice(0,4)){
+  let hz=T.f.slice(a,b).filter(x=>x>55).map(Math.round)
+  if(!hz.length)continue
+  let word=loaded.m.find(w=>w[1]<=a*12.5&&w[2]>=a*12.5-75&&w[0].endsWith('?'))
+  let q=button('▶ '+(word?.[0]||'?'),()=>listenHere(a/80))
+  let peak=Math.max(...hz),end=hz.at(-1)
+  q.append(node('span',(peak>end?[hz[0],peak,end]:[hz[0],end]).join(' → ')+' Hz'))
+  q.title=ui("Sentezin soru tonlamasını dinle","Listen to the synthesized question ending")
+  edges.append(q)
+ }
  if(held){
   let [a,b,ref,before,after]=held
   let name=loaded.m.find(w=>Math.abs(w[1]-(a*12.5-75))<14)?.[0]||ui("Bitiş","Ending")
@@ -914,7 +935,7 @@ function modify(refresh,key){
 function payload(id=part){
  let a=mode==='a'?reference:null
  let options=a?MeltLayers.effective(a.cfg,a.mix,new Set(a.muted||[])).design:
-  mode==='a'?{...base,trimTail:0}:MeltLayers.effective(cfg,mix,muted).design
+  mode==='a'?{...base,questionScope:0,trimTail:0}:MeltLayers.effective(cfg,mix,muted).design
  const optionsText=scriptSettings()
  return {...(a?MeltSpeech.fields(MeltSpeech.mode(a)):speechOptions()),text:passages[id].text,dictionary:Readings.revision,paragraphEnd:!!passages[id+1]?.p,design:options,opts:[0,0,0,a?Math.max(0,voices.indexOf(a.voice)):$('voice').selectedIndex,0,-1,0,0],v14:true,trace:true,...optionsText}
 }
@@ -1017,7 +1038,7 @@ async function setup(){
 // remain local to each request. Cached records are never shifted in place.
 function joinTakes(takes,id,hash){
  let x=ctx.createBuffer(2,takes.reduce((n,t)=>n+t.x.length,0),ctx.sampleRate),m=[],offset=0
- let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],cuts:[],joins:[],breaks:[],release:[]}
+ let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],questions:[],cuts:[],joins:[],breaks:[],release:[]}
  let meta={...takes[0].m[0][11],trace:tr,render:0,phonemes:''}
  for(let src of takes){
   let t=src.tr,ms=1000*offset/ctx.sampleRate,frame=tr.f?.length||0
@@ -1030,7 +1051,7 @@ function joinTakes(takes,id,hash){
   }
   meta.phonemes+=src.m[0][11].phonemes;meta.render+=src.m[0][11].render
   for(let k of ['base','target','f','preLimit','osc','n','before','raw','ticks','asr0','asr'])if(t[k])(tr[k]??=[]).push(...t[k])
-  for(let [key,n] of [['groups',2],['steps',4],['landings',2],['release',2]])for(let values of t[key]||[])tr[key].push(values.map((v,i)=>i<n?v+frame:v))
+  for(let [key,n] of [['groups',2],['steps',4],['landings',2],['questions',2],['release',2]])for(let values of t[key]||[])tr[key].push(values.map((v,i)=>i<n?v+frame:v))
   tr.oscLimited+=t.oscLimited||0
   tr.eligible+=t.eligible||0
   if(t.cutMs!=null)tr.cuts.push([ms+t.cutMs,ms+1000*src.x.duration])
@@ -1686,7 +1707,7 @@ function layerBank(i){
    row.value={weights:MeltLayers.weightsOf(row.value,voice),voice}
   }
   if(i===4)row.value={weights:MeltSpeech.weights(row.value,row.value.voice,speechKey),trShift:row.value.trShift??0,trRhythm:row.value.trRhythm??0,trDecoder:row.value.trDecoder??0,voice:row.value.voice}
-  if(i===0){delete row.value.trimTail;row.value.limitPitch??=0;row.value.pitchCeiling??=230}
+  if(i===0){delete row.value.trimTail;row.value.limitPitch??=0;row.value.pitchCeiling??=230;for(let k of keyset(0))if(k.startsWith('question'))row.value[k]??=initial(k)}
   if(i===7)row.value.p91??=0
   if(i===5)row.value=Object.fromEntries(keyset(5).map(k=>[k,row.value[k]??initial(k)]))
  }

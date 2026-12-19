@@ -6,6 +6,7 @@ from scipy.ndimage import gaussian_filter1d
 
 # Parameters also drive the browser's reset positions.
 bounds={
+ 'questionScope':(0,3,0),'questionShape':(0,2,0),'questionLift':(0,9,4),'questionChance':(0,100,100),'questionMs':(75,550,250),
  'limitPitch':(0,1,0),'pitchCeiling':(75,490,230),
  'trShift':(-12,12,0),'trRhythm':(0,100,0),'trDecoder':(0,2,0),
  'center':(75,320,165),'scope':(0,5,0),'jump':(-8,8,-4),'jumpMax':(-8,8,-4),'stepChance':(0,100,100),'stepSeed':(0,2147483647,0),'carry':(0,100,0),'vClass':(0,4,0),'breath':(0,100,0),'follow':(0,100,0),'span':(0,155,100),
@@ -126,6 +127,34 @@ def closing_words(sym,off):
  for m in re.finditer(r'[^_ .!?,;:]+(?= *[.!])',sym):
   yield int(off[m.start()]*2),int(off[m.end()]*2)
 
+def questions(sym,off,source,c):
+ # Punctuation selects a clause. Its final word and voiced frames locate
+ # the gesture, even when the vowel token includes a long silent release.
+ import re
+ scope=c['questionScope']
+ if not scope or not c['questionLift'] or not c['questionChance']:return
+ for m in re.finditer(r'[^.!?]+(?=\?)',sym):
+  comma=',' in m.group()
+  if scope==2 and not comma or scope==3 and comma:continue
+  word=re.search(r'[^_ ,;:]+(?=[ ,;:]*$)',m.group())
+  if not word:continue
+  token=m.start()+word.start()
+  draw=hashlib.blake2s(f"question|{c['seed']}|{m.end()}|{sym}".encode(),digest_size=4).digest()
+  if int.from_bytes(draw,'little')/2**32>=c['questionChance']/100:continue
+  a=2*int(off[token]);b=2*int(off[m.end()])
+  voiced=np.flatnonzero(source[a:b]>55)+a
+  if len(voiced)<3:continue
+  idx=voiced[voiced>voiced[-1]-round(c['questionMs']*.08)]
+  if len(idx)<3:continue
+  # Time within voiced speech, so a stop consonant cannot absorb the rise.
+  t=np.linspace(0,1,len(idx))
+  smooth=lambda x:x*x*(3-2*x)
+  shape=c['questionShape']
+  if shape==1:curve=smooth(np.clip((t-.42)/.16,0,1))
+  elif shape==2:curve=np.where(t<.55,smooth(np.minimum(t/.55,1)),1-.85*smooth(np.clip((t-.55)/.45,0,1)))
+  else:curve=smooth(np.minimum(t/.88,1))
+  yield idx,2**(c['questionLift']*curve/12),comma
+
 def contour(sym,off,source,c,stats=None):
  voiced=source>55
  if not voiced.any():
@@ -226,7 +255,14 @@ def contour(sym,off,source,c,stats=None):
     if h>b:parts.append([b,h,v])
    groups=parts
    changes=[s if s[2]!=a else s[:4]+[round(s[4]*(1-wet),2)] for s in changes if s[2]!=a or wet<1]
- if stats is not None:stats.update(groups=groups,steps=changes,eligible=eligible,landings=landings,target=target_hz.round(1).tolist())
+ # A question is an explicit final pitch gesture, independent of the
+ # normal span, word steps and pause controls. The limiter still runs last.
+ gestures=[]
+ for idx,ratio,comma in questions(sym,off,source,c):
+  out[idx]=np.minimum(490,out[idx[0]]*ratio)
+  target_hz[idx]=out[idx]
+  gestures.append([int(idx[0]),int(idx[-1])+1,comma])
+ if stats is not None:stats.update(questions=gestures,groups=groups,steps=changes,eligible=eligible,landings=landings,target=target_hz.round(1).tolist())
  return out
 
 def glitch(sym,off,j,c,F,A):
@@ -278,7 +314,7 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
  if c['trShift']:
   F=F.copy()
   F[F>55]*=2**(c['trShift']/12)
- stats={};F=contour(sym,off,F,c,stats if inspect or c['autoOsc'] else None)
+ stats={};F=contour(sym,off,F,c,stats if inspect or c['autoOsc'] or c['questionScope'] else None)
  def movement(v):
   return array(torch.diff(v,dim=2,prepend=v[:,:,:1]).square().mean(1).sqrt()).round(4).tolist()
  a0=movement(A) if inspect else None
@@ -326,4 +362,7 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
    e['ghost']=[t0/24,t1/24]
  out=dict(**stats,asr0=a0,asr=movement(A) if inspect else None,base=base.round(1).tolist(),f=F.round(1).tolist(),n=array(n).round(2).tolist(),before=N.round(2).tolist(),
           raw=orig.tolist(),ticks=dur.tolist(),event=e,breaks=marks)
+ last=len(sym.rstrip(' .,:;!?_ː'))-1
+ if last>0 and sym[last] in NUCLEI and dur[last]>orig[last]:
+  out['openVowel']=last
  return x,dur,F,out

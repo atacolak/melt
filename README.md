@@ -25,6 +25,24 @@ Open [MELT](http://127.0.0.1:8765/) in Chrome or Firefox. The first render initi
 
 Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text file. Use **Ctrl/Command + Enter** to play it once in the selected design. Long lines split into passages. Pause to hold the current position, click a word to seek, or press **■** to stop and rewind. Use **Edit text** to make changes or **Back to script** to leave the temporary reading. The **Apply** action explicitly replaces the browser script. WAV export covers the current rendered passage.
 
+### Shape a question
+
+In **Pitch → Questions**, choose all questions, questions with or without a comma, or off. The comma must be in the same sentence and synthesis passage. Probability is a repeatable draw per eligible question. **New take** changes the seed. Choose **Rise** for a high ending, **Step** for a two-note change, or **Rise and settle** for an internal peak. **Lift** sets the interval in semitones. **Gesture length** sets the maximum time inside the final voiced word. The gesture cannot add a voiced word to silence.
+
+Designs with Pitch enabled default to Rise at four semitones over at most 250 ms, with 100% probability. Switch Question tone off to keep the old contour. The source and Pitch bypass remain neutral. The following oscillator tracks the gesture at its own pitch. Pitch ceilings still apply. Click a question under the controls to audition it.
+
+### Direct the timing
+
+Kokoro predicts token durations even with **Pauses** off. Its controls adjust the plan before synthesis in 25 ms increments. Sentence, comma and paragraph settings are offsets. The audible gap includes the final release and the next onset.
+
+For web readings, use a new line to start a passage intentionally. With Pauses enabled, **Paragraph gap** applies at explicit line boundaries after punctuation. Within a line, the editor splits text longer than 170 UTF-16 units at the last suitable punctuation followed by whitespace. If that would yield fewer than 70 units, it tries the last space, then a hard split. Automatic wraps do not request paragraph time. Direct PCM streaming uses its own phrase boundaries.
+
+```sh
+printf '%s\n' "I'd start here. Are you ready?" "Then continue." | ./melt-tts --web --sender editor
+```
+
+Use double quotes around shell arguments containing apostrophes, or pipe plain text on stdin.
+
 ### Queue a reading from an agent
 
 Pipe a text file or pass text as a single argument. Identify the sender separately from the voice.
@@ -36,7 +54,9 @@ Pipe a text file or pass text as a single argument. Identify the sender separate
 
 In an open studio, the queue appears above the transport. Select **Play** beside a message, expand **Queue** to inspect pending readings, or use × to remove a message. **Back to script** restores the previous design and playback position. The printed URL is a fallback when no studio is open. [Agent instructions](skills/melt-tts/SKILL.md) describe the same workflow.
 
-Turn on **Live listening** to play queued and new readings in arrival order while this tab stays open. Pause holds the current message. Stop rewinds and disarms live listening. Skip finishes the current item and advances in live mode. One tab per browser profile and origin can hold the live listening lock. Manual playback stays available. No microphone is used.
+**Live listening** plays pending and new readings in order. Use **Senders** to choose **All** or select exact names such as `agy` and `omp`, then press **Connect**. Names are case-insensitive, self-reported labels. A named selection leaves other senders and unlabelled readings available for manual playback. Those items still count toward queue capacity.
+
+**Reconnect on open** remembers your selection and attempts to reacquire audio on the next visit. If your browser blocks playback, click **Live listening** once. Pause holds the current message. Stop rewinds and disarms live listening. Skip finishes the current item and advances in live mode. One tab per browser profile and origin can hold the live listening lock. Manual playback stays available. No microphone is used.
 
 The server keeps up to 16 readings in memory for one hour. Restarting invalidates links. Completed messages leave the queue and can be evicted to make room. When all 16 are pending, the next submission returns an error. Each accepts up to 60,000 UTF-16 code units. Language and model limits still apply per passage. The sender label is self-reported. Local clients can access these readings.
 
@@ -125,6 +145,7 @@ A preview leaves the dictionary alone. Saved spellings are shared by the editor 
 node test-repeat.cjs
 .venv/bin/python test-service.py
 .venv/bin/python test-release.py
+.venv/bin/python test-questions.py
 .venv/bin/python test-ceiling.py
 .venv/bin/python test-api.py
 ```

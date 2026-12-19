@@ -156,6 +156,32 @@ def render_releases(x,y,X,E,mask,pitch,phi,trace,c):
 
  if trace is not None:trace['release'].sort()
 
+def vowel_release(x,X,mask,d,trace):
+ # A stretched, terminal open vowel can give the decoder a second /s/
+ # after voicing. A real final fricative never enters this branch.
+ j=trace.get('openVowel')
+ if j is None or not mask.any():return x
+ # Token alignment uses a three-tick lookahead. STFT hop is 5 ms.
+ start=max(0,int(sum(d[:j])-3)*5,int((np.flatnonzero(mask)[-1]+1)*2.5)-15)
+ stop=min(X.shape[1],int(sum(d[:j+1]))*5)
+ if stop-start<7:return x
+ z=X[:,start:stop]
+ power=abs(z)**2
+ total=power.sum(axis=0)
+ # Require a distinct return of energy (>6 dB after a trough), sustained
+ # for 25 ms, with almost all the power above 4 kHz. Keep a normal decay.
+ hiss=(power[160:].sum(axis=0)>.88*total)&(total>4*np.minimum.accumulate(total)+1e-12)
+ hits=np.flatnonzero(np.convolve(hiss,np.ones(5),'valid')==5)
+ if not hits.size:return x
+ # Soften both edges, leave the lower band and all sample positions intact.
+ weight=sm(np.convolve(hiss.astype(float),np.ones(7),'same')[:len(hiss)].clip(0,1),1.6)
+ band=np.clip((np.arange(len(z))-120)/40,0,1)
+ removed=np.zeros_like(X)
+ removed[:,start:stop]=z*(.99*band[:,None]*weight)
+ X-=removed
+ trace['deess']=[(start+int(hits[0]))*5,(start+int(hits[-1])+5)*5]
+ return x-inverse(removed)[:len(x)]
+
 def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  x=x.astype(float,copy=False)
  assert len(d)==len(ps)+2
@@ -167,8 +193,16 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  pull=.17
  if c:
   root=c['root'];pull=c['pull']/100
+ # Anchor on the starting note. Including the gesture in its own median
+ # would raise both the lead-in and the peak when oscillator pull is high.
+ reference=f
+ if c and c['autoOsc'] and trace.get('questions'):
+  reference=f.copy()
+  for a,b,_ in trace['questions']:
+   ids=np.flatnonzero(mask[a:b])+a
+   if len(ids):reference[ids]=f[ids[0]]
  # Reliability selects a pitch reference, never a dry audio path.
- pitch=sm(np.interp(u,u[mask],np.log2(f[mask])),1.55) if mask.any() else np.full(len(f),np.log2(root))
+ pitch=sm(np.interp(u,u[mask],np.log2(reference[mask])),1.55) if mask.any() else np.full(len(f),np.log2(root))
  if c and c['autoOsc'] and mask.any():
   # A register belongs to this passage's delivered F0. Follow the actual
   # synthesis groups, splitting long phrase groups at word boundaries.
@@ -178,7 +212,7 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
   cuts=sorted(bounds)
   anchors=pitch.copy()
   for a,b in zip(cuts,cuts[1:]):
-   part=f[a:b][mask[a:b]]
+   part=reference[a:b][mask[a:b]]
    if len(part):anchors[a:b]=np.median(np.log2(part))
   # Do not sweep across a stop or introduce a discontinuity in phase.
   anchors=np.interp(u,u[mask],anchors[mask])
@@ -187,6 +221,13 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  else:pitch=2**((1-pull)*pitch+pull*np.log2(root))
  rng=np.random.default_rng(c['seed'] if c else 32)
  if c:
+  # The word anchor otherwise flattens even a deliberately rising F0.
+  # Keep the oscillator's own starting note, then follow the delivered
+  # interval. A fixed oscillator remains fixed.
+  if c['autoOsc']:
+   for a,b,_ in trace.get('questions',[]):
+    ids=np.flatnonzero(mask[a:b])+a
+    if len(ids):pitch[ids]=pitch[ids[0]]*f[ids]/f[ids[0]]
   # Independent cycle-scale pitch fluctuations and turbulent excitation.
   pitch*=np.exp2(rng.normal(0,c['jitter']*.0018,len(pitch)))
   if c['autoOsc']:
@@ -202,6 +243,7 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
   wave=wave*(1-a)+a*rng.normal(size=len(wave))*wave.std()
  fft=analysis
  X=fft(x);H=fft(wave)
+ if trace is not None:x=vowel_release(x,X,mask,d,trace)
  env=lambda a:np.sqrt(sm(abs(a)**2,3.6,axis=0)+1e-12)
  freq=np.arange(len(X),dtype=np.float32)[:,None]*25
  E=env(X)

@@ -101,6 +101,11 @@ const voices=["Kore","Onyx","Heart","Echo","Emma","George","Sarah","Sky","Michae
 const buildGroups=()=>[
 [ui("Perde","Pitch"),ui("Konuşurken ton ne zaman değişsin?","When should the pitch change?"),ui("Basamak, ana vurgudan önce hece varsa kelimeyi iki tona böler. İki ucu eşitleyerek sabit bir sıçrama da seçebilirsin.","A step can occur before the main stress when there is a preceding syllable."),[
 [ui("Basamak","Step"),{scope:5,follow:100,span:14,jump:-4,jumpMax:-4}],[ui("Değişken","Variable"),{scope:5,follow:100,span:14,jump:-8,jumpMax:5,stepChance:65}],[ui("Kelime","Word"),{scope:3,follow:90,span:15}],[ui("Hece","Syllable"),{scope:4,follow:90,span:15}],[ui("Cümle","Sentence"),{scope:1,follow:90,span:15}],[ui("Düz · 165 Hz","Flat · 165 Hz"),{center:165,span:0,follow:0,scope:0}],['Model',{span:100}]],[
+['questionScope',ui("Soru tonlaması","Question tone"),[ui("Kapalı","Off"),ui("Tüm sorular","All questions"),ui("Virgülden sonra","After a comma"),ui("Virgülsüz sorular","Without a comma")],1,ui("Soru işaretinden önceki son kelimeyi işler. Virgül için aynı cümlede ve pasajda virgül arar. Duraklar kapalıyken de çalışır.","Shape the last word before a question mark. Comma rules look within this sentence and passage. Works with Pauses off.")],
+['questionChance',ui("Uygulama şansı","Probability"),0,100,100,'%',ui("Her uygun soru için ayrı karar. Aynı pasaj ve desenle karar sabit kalır. %0 tasarımdaki olağan tonu korur.","One repeatable draw per eligible question and passage. At 0% the normal pitch design plays.")],
+['questionShape',ui("Soru eğrisi","Question shape"),[ui("Yüksel","Rise"),ui("Basamak","Step"),ui("Yüksel ve dön","Rise and settle")],0,ui("Yüksel tizde biter. Basamak iki nota arasında geçer. Yüksel ve dön kelimenin içinde tepe yapar.","Rise finishes high. Step shifts between two notes. Rise and settle peaks inside the word.")],
+['questionLift',ui("Yükselme","Lift"),0,9,4,' st',ui("Başlangıç notasından itibaren yarım ses. Tavan etkinse artış sınırlanır. 0 hareketi kapatır.","Semitones above the starting note, subject to the ceiling. Zero bypasses the gesture.")],
+['questionMs',ui("Hareket süresi","Gesture length"),75,550,250,' ms',ui("Son kelimenin sesli kısmında en fazla bu süre kullanılır. Kelime veya durak uzamaz.","Use up to this much of the final word’s voiced ending. Word and pause lengths stay the same."),25],
 ['limitPitch',ui("Üst sınır","Pitch limit"),[ui("Kapalı","Off"),ui("Açık","On")],0,ui("Sentezin ve osilatörün temel frekansını sınırlar. Sürelere, tiz ünsüzlere ve harmoniklere dokunmaz.","Caps the synth and oscillator fundamentals without cutting the audio or filtering consonants and harmonics.")],
 ['pitchCeiling',ui("Tavan","Ceiling"),75,490,230,' Hz',ui("Sadece daha yüksek notaları bu değere indirir. Başlangıç için 230 Hz dene.","Only higher notes are lowered to this value. Try 230 Hz as a starting point.")],
 ['span',ui("Doğal tonlama","Natural inflection"),0,155,100,'%',ui("Azaltınca ses seçilen nota çevresinde düzleşir. %100 modelin melodisini korur ve basamak etkisi kaybolur. %100 üstünde hareketler büyür.","Reduce to flatten pitch around the local note. At 100% the original contour is retained.")],
@@ -229,13 +234,14 @@ function weightsOf(v,voice){
  return a
 }
 function effective(design,values,off){
- let d={...design,trimTail:0},p=values.slice()
+ let d={questionScope:base.questionScope,...design,trimTail:0},p=values.slice()
  for(let i of off){
   if(!order.includes(i))continue
   for(let k of keyset(i)){
    if(codec.test(k))p[+k.slice(1)]=baseMix[+k.slice(1)]
    else if(k!=='where')d[k]=base[k]
   }
+  if(i===0)d.questionScope=0
   if(i===4){delete d.weights;d.blend=0;d.color=0}
   if(i===7){p[86]=1;d.mode=0}
  }
@@ -273,6 +279,7 @@ const MeltSpeech=(()=>{
   for(const line of text.trim().split(/\r?\n/)){
    let rest=line.trim().replace(/\s+/g,' ')
    if(!/[\p{L}\d]/u.test(rest))continue
+   let newParagraph=parts.length>0
    while(rest){
     let end=rest.length
     if(end>170){
@@ -282,7 +289,10 @@ const MeltSpeech=(()=>{
      if(end<1)end=170
     }
     let t=rest.slice(0,end).trim()
-    if(/[\p{L}\d]/u.test(t))parts.push({text:t,p:false,anchor:parts.length*1024})
+    if(/[\p{L}\d]/u.test(t)){
+     parts.push({text:t,p:newParagraph,anchor:parts.length*1024})
+     newParagraph=false
+    }
     rest=rest.slice(end).trim()
    }
   }

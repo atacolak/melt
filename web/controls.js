@@ -79,7 +79,9 @@ function installControls(){
  function changed(){
   const parts=scriptParts()
   $('readingInfo').textContent=parts.length+ui(' pasaj',parts.length===1?' passage':' passages')+' · '+input.value.length.toLocaleString(en?'en':'tr')+' / '+(60000).toLocaleString(en?'en':'tr')
-  $('scriptHelp').textContent=input.value.length>60000?ui('Metin çok uzun. En fazla 60.000 karakter.','Text too long. Limit is 60,000 characters.'):help()
+  const splits=parts===sourceBook()?0:parts.slice(1).filter(p=>!p.p).length
+  if(parts.length>1&&splits)$('readingInfo').textContent+=' · '+splits+ui(' otomatik bölme',splits===1?' automatic split':' automatic splits')
+  $('scriptHelp').textContent=input.value.length>60000?ui('Metin çok uzun. En fazla 60.000 karakter.','Text too long. Limit is 60,000 characters.'):help()+' '+ui('Yeni satır yeni pasaj açar. 170 karakteri aşan satırlar otomatik bölünür.','Start a new line for a new passage. Lines over 170 characters split automatically.')
   $('applyScript').disabled=$('readScriptNow').disabled=!parts.length
   clearTimeout(pendingPreview)
   const id=++generation
