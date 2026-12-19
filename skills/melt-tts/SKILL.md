@@ -6,13 +6,13 @@ description: Read text aloud in MELT with Serona on the user's local desktop. Us
 For listening, hand the requested text to the local browser player. The installed command works on the laptop and via its workstation relay. MELT shows each submission in the laptop's open studio. It can speak immediately if the listener opted into Live listening.
 
 ```sh
-~/.local/bin/melt-tts --web --sender omp --voice serona "Signal received."
+~/.local/bin/melt-tts --web --sender omp --voice serona-flow "Signal received."
 ```
 
-For an article or answer, pipe the actual plain text on stdin or use file redirection. Pass generated text as data and never evaluate it as shell code. Keep each reading within 60,000 characters. Replace `omp` with the actual actor's short name when available. The sender is a display label. The voice ID chooses the language. Serona reads English. List installed IDs with `~/.local/bin/melt-tts --voices` or `--voices --json`. Browser-only characters need to be published in Studio → API first.
+For an article or answer, pipe the actual plain text on stdin or use file redirection. Pass generated text as data and never evaluate it as shell code. Keep each reading within 60,000 characters. Replace `omp` with the actual actor's short name when available. The sender is a display label. The voice ID chooses the language. Serona Flow is the default English voice. Omit --voice to follow the studio default. List installed IDs with `~/.local/bin/melt-tts --voices` or `--voices --json`. Browser-only characters need to be published in Studio → API first.
 
 For intentional phrasing, keep related sentences on one line and put a new paragraph on a new line. The web studio can split lines above 170 UTF-16 units. End questions with a question mark so the selected voice can apply its question contour. Preserve apostrophes. Keep your sender name stable across readings so the listener can subscribe to that name. The listener chooses which senders play automatically.
 
 Submit once. The URL is a fallback. When the studio is open, leave the player in that tab and skip the link unless requested. Do not open a tab yourself. Successful submission means queued. The user controls playback and can pause, stop or skip. Do not claim the user heard it. If the queue is full, report that once and avoid retry loops. Use the web path for listening unless the user requests direct playback or a file.
 
-For a short WAV on the laptop, run `~/.local/bin/melt-tts --voice serona -o speech.wav "Signal received."` there. The first render after idle can take several seconds. Check the exit code and WAV frames. Shell redirection only writes bytes and can leave an empty file after interruption.
+For a short WAV on the laptop, run `~/.local/bin/melt-tts --voice serona-flow -o speech.wav "Signal received."` there. The first render after idle can take several seconds. Check the exit code and WAV frames. Shell redirection only writes bytes and can leave an empty file after interruption.

@@ -4,7 +4,7 @@ import json
 import sys
 import urllib.request
 
-def speak(text, voice='serona', stream=False, base='http://127.0.0.1:8765'):
+def speak(text, voice='serona-flow', stream=False, base='http://127.0.0.1:8765'):
     payload = dict(model='melt', voice=voice, input=text, stream=stream,
                    response_format='pcm' if stream else 'wav')
     req = urllib.request.Request(base.rstrip('/') + '/v1/audio/speech',
@@ -16,7 +16,7 @@ def speak(text, voice='serona', stream=False, base='http://127.0.0.1:8765'):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('text')
-    cli.add_argument('--voice', default='serona')
+    cli.add_argument('--voice', default='serona-flow')
     cli.add_argument('--base', default='http://127.0.0.1:8765')
     cli.add_argument('--stream', action='store_true')
     for block in speak(**vars(cli.parse_args())):

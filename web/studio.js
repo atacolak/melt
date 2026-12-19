@@ -31,7 +31,8 @@ function paintRange(el){
 }
 function compare(id){
  mode=id
- const saved=JSON.parse(localStorage.land8||'{}')[$('reference').value]
+ const ref=$('reference')
+ const saved=ref.selectedOptions[0]?.dataset.voice?installed()[ref.value]:JSON.parse(localStorage.land8||'{}')[ref.value]
  reference=saved?{...saved,...unpack(saved)}:null
  summary();request(0)
 }
@@ -224,9 +225,15 @@ function list(){
  if(!publishedId)profilePicker.value=current
  $('renameProfile').disabled=!current
  names=names.filter(n=>(db[n].language||'en')===speechOptions().language)
- let picker=$('reference'),prev=picker.value
+ let picker=$('reference'),prev=picker.value,wasAPI=picker.selectedOptions[0]?.dataset.voice
  picker.replaceChildren(new Option(ui("Kaynak","Source"),''),...names.map(n=>new Option(n,n)))
- picker.value=names.includes(prev)?prev:''
+ for(const [id,p] of Object.entries(installed())){
+  if((p.language||'en')!==speechOptions().language)continue
+  const o=new Option(p.name+' · API',id)
+  o.dataset.voice=id;picker.add(o)
+ }
+ const match=[...picker.options].find(o=>o.value===prev&&o.dataset.voice===wasAPI)
+ if(match)match.selected=true
 }
 const layerMixKeys=new Set(order.flatMap(i=>keyset(i).filter(k=>codec.test(k)).map(k=>+k.slice(1))))
 function changedLayers(){
@@ -1518,6 +1525,42 @@ function rarityNote(){
  if(mix[91]&&samples.some(q=>q.name.includes('∅')))$('rarity').append(ui(' · ∅ sıklık listesinde yok',' · ∅ unlisted word'))
 
 }
+// A template uses the same complete, ordered layer snapshot as a user save.
+// Always read the shipped design, independent of edits to the published voice.
+function layerOptions(i){
+ const saved=layerBank(i)
+ if(i!==3)return saved
+ const templates=MeltSpeech.library.templates||{}
+ const rows=[['Model',{},ui('Modelin süreleri','Original timing')],
+  ['Flow',templates['serona-flow'],ui('Uzun vurgular','Long stresses')],
+  ['Relay',templates['entropy-relay'],ui('Kısa ve net','Short and crisp')],
+  ['Veil',templates['viera-veil'],ui('Bağlı söyleyiş','Connected phrasing')]]
+ return rows.filter(([,cfg])=>cfg).map(([name,design,caption])=>{
+  // Keep older personal saves addressable even when their names overlap.
+  while(saved.some(r=>r.name===name))name+=' · MELT'
+  const value=Object.fromEntries(keyset(i).map(k=>[k,design[k]??initial(k)]))
+  if(isTR())for(const k of keyset(i))if(k.startsWith('aside'))value[k]=initial(k)
+  return {name,value,caption}
+ }).concat(saved)
+}
+function articulationButtons(box){
+ const rows=layerOptions(3)
+ const grid=node('div','','artPresets')
+ for(const {name,value:v,caption} of rows){
+  const b=button('',()=>loadLayer(name))
+  b.dataset.preset=name
+  const range=k=>v[k]+(v[k]===v[k+'Max']?'':'…'+v[k+'Max'])+'%'
+  b.append(node('strong',name),node('small',caption||ui('Kişisel','Saved')),
+   node('span',v.rate+'%  ·  '+range('vowel')))
+  b.title=[name,...['rate','memory','n','vClass','vowel','commaVowel','endVowel','listVowel','asideVowel','asidePitch','commaTime','sentenceTime','numberTime','paragraphTime'].filter(k=>!isTR()||!k.startsWith('aside')).map(k=>{
+   const [,title,min,,,unit]=groups[3][4].find(row=>row[0]===k)
+   const x=v[k],y=v[k+'Max']
+   return title+' '+(Array.isArray(min)?min[x]:x+(y!=null&&y!==x?'…'+y:'')+unit)
+  })].join('\n')
+  grid.append(b)
+ }
+ box.append(grid,node('small',ui('Hız · ünlü süresi. Farklı kaydet yeni bir düğme ekler.','Speed · vowel length. Save as adds a new button.'),'recipeTip'))
+}
 function renderRecipes(examples){
  let box=$('choices'),label=$('recipeLabel')
  box.replaceChildren()
@@ -1527,25 +1570,22 @@ function renderRecipes(examples){
   label.dataset.id=String(tab);box.hidden=true
  }
  function sync(){label.textContent=(box.hidden?'▸ ':'▾ ')+ui("Hazır ayarlar","Presets");label.setAttribute('aria-expanded',String(!box.hidden))}
- label.onclick=()=>{box.hidden=!box.hidden;sync()};sync()
+ label.onclick=()=>{box.hidden=!box.hidden;sync();if(tab===3)syncLayer()};sync()
+ if(tab===3){articulationButtons(box);return}
  let tip=node('small','','recipeTip')
  for(let [name,obj] of examples){
-  if(isTR()&&obj.asideVowel)continue
   let index=tab,reset=[0,1,6,7].includes(index)
   let values=reset?Object.fromEntries(keyset(index).map(k=>[k,initial(k)])):{}
   Object.assign(values,obj)
   if(index===7)values.p91=mix[91]
-  let desc=()=>Object.entries(values).filter(([k,v])=>v!==get(k)||index===3&&(MeltLayers.articulationRanges.includes(k)||MeltLayers.timingRanges.includes(k))&&values[k+'Max']!==get(k+'Max')).map(([k,v])=>{
+  let desc=()=>Object.entries(values).filter(([k,v])=>v!==get(k)).map(([k,v])=>{
    let row=groups[index][4].find(r=>r[0]===k)
    if(!row)return k+' '+v
-   if(index===3&&k.endsWith('Max'))return ''
-   if(index===3&&(MeltLayers.articulationRanges.includes(k)||MeltLayers.timingRanges.includes(k)))return row[1]+' '+v+'–'+(values[k+'Max']??v)+row[5]
    return row[1]+' '+(Array.isArray(row[2])?row[2][v]:v+row[5])
   }).filter(Boolean).join(' · ')||ui("Bu değerler zaten açık.","These values are already active.")
   let b=button(name,()=>{
    let before=layerValues(index)
    if(reset)neutral(index)
-   if(index===3&&values.commaTime===100)for(const k of MeltLayers.legacyTiming)delete cfg[k]
    for(let [k,v] of Object.entries(values))set(k,k==='p91'?before.p91:v)
    modify(true)
    undoable(name,()=>{putLayer(index,before);modify(true)})
@@ -1645,7 +1685,7 @@ function report(){
  if(tab===1)note=$('motionInfo').textContent
  if(tab===5&&!settings()[11]&&events.length&&settings()[41]&&settings()[56]===1)note=ui("Ana karışımda makine yok. Takılma katmanında kuru tekrarlar makine kanalından geliyor.","Machine channel muted in the main mix. Dry repeats use the machine channel.")
  if(tab===8)note=ui("Canlı çıkış · dinleme hızı WAV’a yansımaz.","Live output · playback speed does not affect WAV.")
- $('report').textContent=mode==='a'?'A · '+(reference?$('reference').value:ui("Kaynak","Source"))+ui(" dinleniyor. Kontroller B tasarımını gösteriyor."," playing. Controls edit B."):muted.has(tab)?(tab===5&&settings()[41]&&settings()[56]===1&&events.length?note:groups[tab][0]+ui(" dinlemede kapalı. Değerler korunuyor."," muted. Settings are retained.")):note
+ $('report').textContent=mode==='a'?'A · '+(reference?$('reference').selectedOptions[0].textContent:ui("Kaynak","Source"))+ui(" dinleniyor. Kontroller B tasarımını gösteriyor."," playing. Controls edit B."):muted.has(tab)?(tab===5&&settings()[41]&&settings()[56]===1&&events.length?note:groups[tab][0]+ui(" dinlemede kapalı. Değerler korunuyor."," muted. Settings are retained.")):note
  $('motionInfo').hidden=true
  $('ear').hidden=focus===null||muted.has(tab)||mode==='a'
  $('ear').textContent=tab===1?ui("En büyük farkı dinle","Hear biggest change"):tab===7?ui("Tekrarı dinle","Hear repeat"):tab===0?(T.preLimit?ui('Tepeyi dinle','Hear peak'):ui('İnişi dinle','Hear drop')):ui("Farkı dinle","Hear difference")
@@ -1982,7 +2022,7 @@ function putLayer(i,v){
  }
 }
 function syncLayer(){
- let box=$('layerPick'),bank=layerBank(tab),names=bank.map(e=>e.name),stamp=JSON.stringify([en,speechKey,tab,...names])
+ let box=$('layerPick'),bank=layerOptions(tab),names=bank.map(e=>e.name),stamp=JSON.stringify([en,speechKey,tab,...names])
  let value=layerValues(tab),item=bank.find(e=>e.name===chosen[tab])
  if(!item){
   item=bank.find(e=>same(e.value,value))
@@ -1996,8 +2036,16 @@ function syncLayer(){
  }
  box.value=item?.name||''
  box.title=item?item.name+(changed?ui(" · değişti"," · edited"):''):ui("Yalnız bu katmanın ayarlarını yükler","Load only this layer’s settings")
- $('layerUpdate').hidden=!changed;$('layerRevert').hidden=!changed
- $('layerNew').textContent=item?ui("Farklı kaydet","Save as"):ui("Katmanı kaydet","Save layer")
+ box.hidden=tab===3
+ if(tab===3){
+  const label=$('recipeLabel')
+  label.textContent=($('choices').hidden?'▸ ':'▾ ')+ui('Hazır ayarlar','Presets')+(item?' · '+item.name+(changed?' *':''):'')
+  for(const b of $('choices').querySelectorAll('[data-preset]')){
+   b.setAttribute('aria-pressed',String(!changed&&b.dataset.preset===item?.name))
+  }
+ }
+ $('layerUpdate').hidden=tab===3||!changed;$('layerRevert').hidden=!changed
+ $('layerNew').textContent=item||tab===3?ui("Farklı kaydet","Save as"):ui("Katmanı kaydet","Save layer")
  $('layerUpdate').title=item?'“'+item.name+ui("” üzerine yaz","” · overwrite"):''
  $('layerNew').title=ui("Sadece ","Save only ")+groups[tab][0]+ui(" değerlerini sakla. Dinleme anahtarları kayda dahil olmaz."," values. Playback state is excluded.")
 }
@@ -2006,7 +2054,7 @@ function refreshLayer(){
  panel();audition()
 }
 function loadLayer(name){
- let i=tab,item=layerBank(i).find(e=>e.name===name)
+ let i=tab,item=layerOptions(i).find(e=>e.name===name)
  if(!item){syncLayer();return}
  let prior=layerValues(i),selection=chosen[i]
  chosen[i]=name
@@ -2016,7 +2064,15 @@ function loadLayer(name){
   putLayer(i,prior);chosen[i]=selection;refreshLayer()
  })
 }
+function refreshPresets(){
+ if(tab===3)renderRecipes([])
+ syncLayer()
+}
 function saveLayer(i,name,update){
+ if(i===3&&(update||layerOptions(i).some(r=>r.name===name))){
+  $('warning').textContent=ui('Başka bir ad seç. Şablonlar korunur.','Choose a new name. Presets are kept.')
+  return
+ }
  let bank=layerBank(i),pos=bank.findIndex(e=>e.name===name)
  if(!update&&pos>=0){$('warning').textContent=ui("Bu katmanda aynı ad var. Başka bir ad seç.","Name already used in this layer. Choose another.");return}
  if(update&&pos<0){syncLayer();return}
@@ -2027,20 +2083,20 @@ function saveLayer(i,name,update){
   else error(ui("Kayıt yazılamadı · ","Save failed · ")+e.message)
   return
  }
- chosen[i]=name;$('savebox').close();syncLayer();persist()
+ chosen[i]=name;$('savebox').close();refreshPresets();persist()
  undoable(groups[i][0]+(update?ui(" güncellendi"," updated"):ui(" kaydedildi"," saved")),()=>{
   let db=layerBank(i),j=db.findIndex(e=>e.name===name)
   if(!same(db[j],record)){error(ui("Başka bir sekmede değişmiş. Yeni kayıt korundu.","Changed in another tab. Reload before saving."));return}
   if(update)db[j]=before;else db.splice(j,1)
   localStorage.setItem(layerKey(i),JSON.stringify(db))
-  chosen[i]=previous;syncLayer();persist()
+  chosen[i]=previous;refreshPresets();persist()
  })
 }
 $('layerPick').onchange=e=>loadLayer(e.target.value)
 $('layerNew').onclick=()=>rename(tab)
 $('layerUpdate').onclick=()=>saveLayer(tab,$('layerPick').value,true)
 $('layerRevert').onclick=()=>loadLayer($('layerPick').value)
-window.addEventListener('storage',e=>{if(e.key===layerKey(tab))syncLayer()})
+window.addEventListener('storage',e=>{if(e.key===layerKey(tab))refreshPresets()})
 function restoreSaved(layer){
  let saved=savedDesign()
  if(!saved)return
@@ -2100,6 +2156,14 @@ function rename(i=null,existing=false){
  let character=i===null,prior=character?current:$('layerPick').value
  $('saveTitle').textContent=character?ui("Karakteri yeni adla kaydet","Save character as"):groups[i][0]+ui(" ayarlarını kaydet"," settings")
  $('warning').textContent='';$('name').value=prior?prior.slice(0,62)+' 2':''
+ if(i===3){
+  const names=new Set(layerOptions(i).map(r=>r.name))
+  const stem=(prior||current||draftName||ui('Söyleyiş','Articulation')).replace(/ \d+$/,'').slice(0,57)
+  let n=2,suggestion=stem
+  while(names.has(suggestion))suggestion=stem+' '+n++
+  $('name').value=suggestion
+  $('saveTitle').textContent=ui('Söyleyişi farklı kaydet','Save articulation as')
+ }
  let action=ui('Kaydet','Save')
  if(existing){
   action=ui('Adı değiştir','Rename')
@@ -2115,7 +2179,6 @@ function moveProfile(from,to,expected){
  if(!Object.hasOwn(db,from)||!same(db[from],expected)||to in db)throw Error(ui('Kayıt değişmiş veya bu ad kullanılıyor.','Profile changed or name already used.'))
  const next=Object.fromEntries(Object.entries(db).map(([n,v])=>[n===from?to:n,v]))
  localStorage.land8=JSON.stringify(next)
- if(from==='Serona')localStorage.meltStarter29='1'
  if($('reference').value===from)$('reference').selectedOptions[0].value=to
  discardDraft('profile',from)
  if(current===from)current=to
@@ -2201,7 +2264,7 @@ $('wav').onclick=async()=>{
 }
 $('spectrum').onclick=async()=>{
  pause()
- const label=(mode==='a'?('A · '+(reference?$('reference').value:ui("Kaynak","Source"))):('B · '+(current||ui("Tasarım","Design"))))+'  /  '+groupLabel()+(selection?ui("  /  seçim","  /  selection"):'')
+ const label=(mode==='a'?('A · '+(reference?$('reference').selectedOptions[0].textContent:ui("Kaynak","Source"))):('B · '+(current||ui("Tasarım","Design"))))+'  /  '+groupLabel()+(selection?ui("  /  seçim","  /  selection"):'')
  await inspectOutput(renderOutput,label)
 }
 async function readOffer(){
@@ -2269,13 +2332,7 @@ async function boot(){
   $('speechModel').disabled=true
  }
  const profiles=JSON.parse(localStorage.land8||'{}')
- if(!localStorage.meltStarter29){
-  if(!profiles.Serona){
-   profiles.Serona=MeltSpeech.library.starter
-   localStorage.land8=JSON.stringify(profiles)
-  }
-  localStorage.meltStarter29='1'
- }
+ const defaultVoice=MeltSpeech.library.defaultVoice
  let query=new URLSearchParams(location.search)
  if(query.has('character17'))query.set('profile',query.get('character17'))
  let edition=profiles['Serona · Relay 01']?'Serona · Relay 01':null
@@ -2292,12 +2349,10 @@ async function boot(){
   const name=query.get('profile'),db=JSON.parse(localStorage.land8||'{}')
   if(Object.hasOwn(db,name))s={...pendingProfile('profile',name,db[name]),current:name}
  }
- if(!Object.keys(s).length){
-  const db=JSON.parse(localStorage.land8||'{}')
-  if(db.Serona)s={...pendingProfile('profile','Serona',db.Serona),current:'Serona'}
- }
+ if(!Object.keys(s).length&&installed()[defaultVoice])s=installedDraft(defaultVoice)
  if(!handoff&&query.has('voice')){
-  const id=query.get('voice')
+  let id=query.get('voice')
+  if(id==='serona'&&!installed()[id])id=defaultVoice
   if(Object.hasOwn(installed(),id))s=installedDraft(id)
   else error(ui('API sesi bulunamadı.','API voice not found.'))
  }

@@ -15,13 +15,15 @@ def check(browser):
         page.wait_for_function('!!loaded', timeout=90000)
         return page
 
-    page = open_studio('profile=Serona')
+    page = open_studio('')
+    assert page.evaluate("publishedId === 'serona-flow' && !current && !two")
     page.evaluate("""() => {
-        const profiles = JSON.parse(localStorage.land8)
+        const profiles = {Serona: snapshot()}
         profiles.Second = {...profiles.Serona, voice: 'Onyx'}
         localStorage.land8 = JSON.stringify(profiles)
         list()
     }""")
+    page.select_option('#profiles', value='Serona')
     saved = page.evaluate('localStorage.land8')
     repeats = 'button[data-tab="7"] + .bypass'
     articulation = 'button[data-tab="3"] + .bypass'
@@ -62,8 +64,64 @@ def check(browser):
     assert page.evaluate('localStorage.land8') == saved
     page.goto(url+'/?voice=serona')
     page.wait_for_function('!!loaded', timeout=90000)
-    assert page.locator('#profiles option:checked').get_attribute('data-voice') == 'serona'
+    assert page.locator('#profiles option:checked').get_attribute('data-voice') == 'serona-flow'
     assert enabled(repeats)
+    page.click('button[data-tab="3"]')
+    page.click('#recipeLabel')
+    def preset(name):
+        return page.locator(f'[data-preset="{name}"]')
+    def save(name):
+        page.click('#layerNew')
+        page.fill('#name', name)
+        page.press('#name', 'Enter')
+    for name in ('Model', 'Flow', 'Relay', 'Veil'):
+        assert preset(name).is_visible()
+    assert preset('Flow').get_attribute('aria-pressed') == 'true'
+    before = page.evaluate('order.filter(i=>i!==3).map(i=>layerValues(i))')
+    preset('Relay').click()
+    assert page.evaluate("cfg.rate===107 && cfg.asidePitch===-3 && cfg.vowelMax===5")
+    assert page.evaluate('order.filter(i=>i!==3).map(i=>layerValues(i))') == before
+    page.keyboard.press('Control+z')
+    assert page.evaluate("cfg.rate===100 && cfg.vowelMax===75")
+    page.keyboard.press('Control+y')
+    assert page.evaluate('cfg.rate===107')
+    page.fill('#fvowel', '-27')
+    page.press('#fvowel', 'Enter')
+    assert page.is_hidden('#layerUpdate')
+    save('Relay')
+    assert page.is_visible('#savebox') and page.inner_text('#warning')
+    page.click('#cancel')
+    save('Pulse A')
+    assert preset('Pulse A').is_visible()
+    page.fill('#fvowel', '-31')
+    page.press('#fvowel', 'Enter')
+    assert page.is_hidden('#layerUpdate')
+    save('Pulse B')
+    for name, n in [('Relay', -12), ('Pulse A', -27), ('Pulse B', -31)]:
+        preset(name).click()
+        assert page.evaluate('cfg.vowel') == n
+    assert page.evaluate('localStorage.land8') == saved
+    page.click('#language')
+    preset('Veil').click()
+    assert page.evaluate('cfg.rate===99 && cfg.vowelMax===38 && cfg.asidePitch===1')
+    page.click('#language')
+    page.reload()
+    page.wait_for_function('!!loaded', timeout=90000)
+    page.click('button[data-tab="3"]')
+    page.click('#recipeLabel')
+    preset('Pulse A').click()
+    assert page.evaluate('cfg.vowel===-27')
+    page.select_option('#profiles', value='viera-veil')
+    assert page.evaluate("cfg.vowel===20 && cfg.vowelMax===38 && $('voice').value==='Nova'")
+    page.select_option('#reference', value='entropy-relay')
+    assert page.evaluate("reference.voice==='Lewis' && reference.cfg.rate===107")
+    page.click('button[data-tab="0"]')
+    assert page.is_visible('#layerPick')
+    page.click('button[data-tab="3"]')
+    page.click('#recipeLabel')
+    preset('Model').click()
+    assert page.evaluate('cfg.rate===100 && cfg.vowel===0 && cfg.sentenceTimeMax===100')
+    assert page.is_hidden('#layerPick')
     assert not errors, errors
     context.close()
 

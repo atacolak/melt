@@ -36,7 +36,7 @@ The review recording uses one English passage throughout. It captures the studio
 | 00:41 | Add 8% room reverb and 8% echo |
 | 00:46 | Revert to the saved Serona profile. Pauses and resonance are bypassed |
 
-[voices/serona.json](voices/serona.json) stores the settings and bypasses together. The review passage and the private browser dictionary are separate from that profile. The repository uses original short example passages so that someone can try the studio without a private reading library.
+[voices/serona-flow.json](voices/serona-flow.json) stores the settings and bypasses together. The review passage and the private browser dictionary are separate from that profile. The repository uses original short example passages so that someone can try the studio without a private reading library.
 
 ## Integration boundaries
 
@@ -49,7 +49,7 @@ The review recording uses one English passage throughout. It captures the studio
 
 ## Measurements
 
-One Linux setup used a laptop HTTP server and an RTX 4070 worker connected over SSH. The client ran on the laptop. The voice was the bundled English Serona. Each mode received one warm-up and seven timed requests for the same two short sentences, “Signal received. All systems are online.”
+One Linux setup used a laptop HTTP server and an RTX 4070 worker connected over SSH. The client ran on the laptop. The voice was the original English Serona in that build. These measurements predate Serona Flow. Each mode received one warm-up and seven timed requests for the same two short sentences, “Signal received. All systems are online.”
 
 | Request | First 1,024 audio bytes, median | Completion, median | Audio produced |
 | --- | ---: | ---: | ---: |

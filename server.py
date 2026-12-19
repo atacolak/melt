@@ -166,11 +166,18 @@ def phrases(text):
  return result
 
 voice_guard=threading.Lock()
+DEFAULT_VOICE='serona-flow'
 
 def voice_id(value):
  if not isinstance(value,str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,47}',value.lower()):
   raise ValueError('Voice IDs use 1–48 letters, numbers, hyphens or underscores.')
  return value.lower()
+
+def requested_voice(req):
+ key=voice_id(req.get('voice',DEFAULT_VOICE))
+ # Old clients use this ID. An explicitly installed snapshot still wins.
+ if key=='serona' and not (DATA/'voices/serona.json').is_file():return DEFAULT_VOICE
+ return key
 
 def read_voice(name):
  key=voice_id(name)
@@ -269,7 +276,10 @@ class Handler(SimpleHTTPRequestHandler):
    for item in voice_list():
     p=read_voice(item['id'])
     published[item['id']]={k:p[k] for k in fields if k in p}
-   return self.as_json(dict(en=source('english'),tr=source('turkish'),starter=json.loads((ROOT/'voices/serona.json').read_text()),published=published))
+   # Templates always come from the bundled designs, even after a local API update.
+   templates={p.stem:json.loads(p.read_text())['synthesis'] for p in sorted((ROOT/'voices').glob('*.json'))}
+   return self.as_json(dict(en=source('english'),tr=source('turkish'),defaultVoice=DEFAULT_VOICE,
+                            starter=published[DEFAULT_VOICE],published=published,templates=templates))
   return super().do_GET()
  def install_voice(self,req):
   key=voice_id(req.get('id'))
@@ -312,7 +322,7 @@ class Handler(SimpleHTTPRequestHandler):
     value=req.get('input')
     if not isinstance(value,str) or not 0<len(value.encode('utf-16-le'))<=120000 or not any(c.isalnum() for c in value):
      raise ValueError('Send 1–60,000 characters including words or digits.')
-    key=voice_id(req.get('voice','serona'))
+    key=requested_voice(req)
     sender=req.get('sender','')
     if not isinstance(sender,str) or len(sender)>48 or not sender.isprintable():
      raise ValueError('Use a sender label of at most 48 printable characters.')
@@ -332,7 +342,7 @@ class Handler(SimpleHTTPRequestHandler):
     if not isinstance(req,dict) or not isinstance(req.get('input'),str) or not req['input'].strip() or len(req['input'])>1200:
      return self.invalid('Expected input text (1–1200 characters).')
     if req.get('model','melt') not in ('melt','kokoro'):raise ValueError('Use model melt.')
-    p=read_voice(req.get('voice','serona'))
+    p=read_voice(requested_voice(req))
     mode=speech_mode({**({} if 'language' in req else p),**req})
     if mode['language']=='en' and p.get('language')=='tr':raise ValueError('Choose an English voice')
     fmt=req.get('response_format','mp3')

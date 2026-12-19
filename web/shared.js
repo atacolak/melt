@@ -115,7 +115,6 @@ const MeltLayers=(()=>{
 const voices=["Kore","Onyx","Heart","Echo","Emma","George","Sarah","Sky","Michael","Alice","Lewis","Bella","Nova","Fenrir"],codec=/^p\d+$/
 const articulationRanges=['vowel','commaVowel','endVowel','listVowel','asideVowel','asidePitch']
 const timingRanges=['commaTime','sentenceTime','numberTime','paragraphTime']
-const timingPreset=(min,max)=>Object.fromEntries(timingRanges.flatMap(k=>[[k,min],[k+'Max',max]]))
 const buildGroups=()=>[
 [ui("Perde","Pitch"),ui("Konuşurken ton ne zaman değişsin?","When should the pitch change?"),ui("Basamak, ana vurgudan önce hece varsa kelimeyi iki tona böler. İki ucu eşitleyerek sabit bir sıçrama da seçebilirsin.","A step can occur before the main stress when there is a preceding syllable."),[
 [ui("Basamak","Step"),{scope:5,follow:100,span:14,jump:-4,jumpMax:-4}],[ui("Değişken","Variable"),{scope:5,follow:100,span:14,jump:-8,jumpMax:5,stepChance:65}],[ui("Kelime","Word"),{scope:3,follow:90,span:15}],[ui("Hece","Syllable"),{scope:4,follow:90,span:15}],[ui("Cümle","Sentence"),{scope:1,follow:90,span:15}],[ui("Düz · 165 Hz","Flat · 165 Hz"),{center:165,span:0,follow:0,scope:0}],['Model',{span:100}]],[
@@ -149,14 +148,7 @@ const buildGroups=()=>[
 ['overshoot',ui("Hedefi aş","Overshoot"),0,60,0,'%',ui("Artırınca ses, yükselirken veya alçalırken hedefi biraz geçip geri gelebilir.","Allow the pitch to move beyond its target before settling.")],
 ['release',ui("Geri dönüş süresi","Return time"),0,500,0,' ms',ui("Artırınca sıra dışı bir tondan normal perdeye dönüş uzar.","Increase for a slower return to the intended pitch.")]]],
 null, // Retired slot 2. Keep the other saved layer IDs stable.
-[ui("Söyleyiş","Articulation"),ui("Kelimeler ne kadar belirgin olsun?","How distinct should words be?"),ui("Ünlü süresi değişince Kokoro tonlamayı yeni ritme göre hesaplar. Sesleri ayırt et ayarı ise süreleri korur.","Changing vowel length makes Kokoro recompute intonation. Phonetic detail keeps timing intact."),[
-['%0',{detail:0}],['%0,1',{detail:.1}],['%0,5',{detail:.5}],['%1',{detail:1}],['%100',{detail:100}],[ui("Yuvarla","Round"),{memory:52}],[ui("Seviyeyi düzleştir","Flatten dynamics"),{n:0}],[ui("Vurguyu uzat","Stretch stress"),{vClass:1,vowel:100,vowelMax:100}],
-[ui("Ara söz","Asides"),{asideVowel:35,asideVowelMax:80,asidePitch:-3,asidePitchMax:-1}],
-[ui("Uzun ara söz","Long asides"),{asideVowel:80,asideVowelMax:135,asidePitch:-3,asidePitchMax:-1}],
-[ui("Esnek zamanlama","Flexible timing"),timingPreset(80,125)],
-[ui("Modelin zamanlaması","Model timing"),{...timingPreset(100,100),rate:100}],
-[ui("Akıcı bitiş","Flowing endings"),{commaVowel:25,commaVowelMax:50,endVowel:10,endVowelMax:40,listVowel:5,listVowelMax:20}],
-[ui("Bağlamı sıfırla","Clear context"),Object.fromEntries(articulationRanges.slice(1).flatMap(k=>[[k,0],[k+'Max',0]]))]],[
+[ui("Söyleyiş","Articulation"),ui("Kelimeler ne kadar belirgin olsun?","How distinct should words be?"),ui("Ünlü süresi değişince Kokoro tonlamayı yeni ritme göre hesaplar. Sesleri ayırt et ayarı ise süreleri korur.","Changing vowel length makes Kokoro recompute intonation. Phonetic detail keeps timing intact."),[],[
 ['rate',ui("Okuma hızı","Reading speed"),70,135,100,'%',ui("Konuşma seslerini değiştirir. Noktalama model süresini kullanır.","Scale speech durations independently of punctuation timing.")],
 ['commaTime',ui("Virgül","Comma"),0,300,100,'%',ui("Virgül, iki nokta veya noktalı virgül ve ardından gelen ayırıcının model süresi.","Scale the model time for a comma, colon or semicolon and its separator.")],
 ['sentenceTime',ui("Cümle","Sentence"),0,300,100,'%',ui("Modelin noktalama ve ayraç süresini ölçekler. Çok uzatınca arada ses oluşabilir.","Scale the predicted stop and separator. Large changes can introduce a voiced sound.")],

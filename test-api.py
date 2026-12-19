@@ -41,7 +41,12 @@ def run():
         try:
             assert call('/anatomi/')[0] == call('/')[0]
             call('/server.py',expected=404)
-            voice = json.loads(call('/library.json')[0])['starter']
+            library = json.loads(call('/library.json')[0])
+            voice = server.read_voice('serona-flow')
+            assert library['defaultVoice'] == 'serona-flow'
+            assert library['starter']['name'] == voice['name'] == 'Serona Flow'
+            assert server.requested_voice({'voice':'serona'}) == 'serona-flow'
+            assert server.requested_voice({}) == 'serona-flow'
             # A handoff needs no model and must preserve newlines and the exact voice.
             source = 'Signal received.\n' + 'The next sentence. ' * 100
             cli = [sys.executable, str(server.ROOT/'melt-tts'), '--url', root+'/v1/audio/speech']
@@ -53,7 +58,7 @@ def run():
             token = json.loads(call('/v1/readings')[0])['id']
             assert url == root + '/?read=' + token
             item, headers = call('/v1/readings/' + token)
-            assert json.loads(item) == {'text':source, 'voice':'serona', 'profile':voice}
+            assert json.loads(item) == {'text':source, 'voice':'serona-flow', 'profile':voice}
             assert headers['Cache-Control']=='no-store' and server.worker is None
             call('/v1/readings', {'input':'   '}, expected=422)
             call('/v1/readings', {'input':'a' * 60001}, expected=422)
@@ -85,7 +90,7 @@ def run():
             call('/v1/voices',install,origin=True,expected=409)
             call('/v1/voices',dict(install,revision=rev),origin=True)
             voices = json.loads(call('/v1/voices')[0])['voices']
-            assert {v['id'] for v in voices}=={'serona','studio-check'}
+            assert {v['id'] for v in voices}=={'serona-flow','entropy-relay','viera-veil','studio-check'}
             assert json.loads(subprocess.check_output(cli+['--voices','--json']))['voices']==voices
             assert 'lex' not in json.loads(call('/library.json')[0])['published']['studio-check']
             body = dict(voice='studio-check',model='melt',input='Signal received. All systems are online.',response_format='wav')

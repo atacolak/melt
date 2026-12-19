@@ -5,7 +5,7 @@ import os,subprocess,tempfile,threading,urllib.parse
 import json,sys,time,http.client,argparse,urllib.request,urllib.error
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument('text',nargs='*')
-cli.add_argument('--voice',default='serona',help='Installed voice ID. Run --voices to list them.')
+cli.add_argument('--voice',help='Installed voice ID. Uses the studio default when omitted. Run --voices to list them.')
 cli.add_argument('--sender',help='Display label for this browser reading, e.g. agy or omp. This label is self-reported.')
 cli.add_argument('--lang','--language',choices=['en','tr'])
 cli.add_argument('--engine',choices=['kokoro','kikiri','kikiri-nisan'],help='Defaults to Kokoro for English, Kikiri for Turkish. Nisan replaces the voice blend.')
@@ -76,7 +76,8 @@ def write_audio(body):
   finally:Path(f.name).unlink(missing_ok=True)
 
 def speak(msg):
- data=dict(model='melt',voice=a.voice,input=msg,response_format=a.format,stream=a.stream)
+ data=dict(model='melt',input=msg,response_format=a.format,stream=a.stream)
+ if a.voice is not None:data['voice']=a.voice
  if a.trial:
   data['pronunciation']=dict(zip(('term','spelling'),a.trial))
   if not msg:data['input']=a.trial[0]
@@ -124,7 +125,9 @@ try:
   msg=' '.join(a.text) if a.text else sys.stdin.read(60001)
   if not a.url.endswith('/v1/audio/speech'):cli.error('--web requires a MELT /v1/audio/speech URL')
   base=a.url.rsplit('/v1/audio/speech',1)[0]
-  with request(base+'/v1/readings',dict(voice=a.voice,input=msg,sender=a.sender or os.getenv('MELT_SENDER',''))) as r:
+  data=dict(input=msg,sender=a.sender or os.getenv('MELT_SENDER',''))
+  if a.voice is not None:data['voice']=a.voice
+  with request(base+'/v1/readings',data) as r:
    print(base+'/?read='+urllib.parse.quote(json.load(r)['id'],safe=''))
  elif a.learn or a.forget or a.lexicon or a.suggest:
   if a.text:cli.error('Dictionary commands do not accept input text')

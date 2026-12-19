@@ -111,6 +111,12 @@ header{padding:12px 0;gap:10px}
 #layerPick{max-width:144px}
 #why,.tip{font:11px var(--mono);height:18px;width:18px;border-radius:100%;padding:0;background:none;border-color:#474d57;color:var(--muted);vertical-align:middle}
 .choices,.helpBox{padding:12px 0 5px;font-size:13px;color:#c2cbd6}
+.artPresets{display:grid;width:100%;gap:7px;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr))}
+.artPresets button{display:grid;gap:3px;padding:9px 12px;text-align:left;background:#171b20}
+.artPresets strong,.artPresets small,#recipeLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.artPresets strong{font-size:13px;font-weight:600}
+.artPresets span{font:11px var(--mono);color:var(--tone);margin-top:3px}
+#recipeLabel{max-width:215px}
 .recipeTip{width:100%;color:#acb9ca}
 #domain{display:none}
 #monitor{margin:11px 0 15px;border-left:2px solid var(--tone);background:#13161b;padding:7px 11px;min-height:43px;gap:6px}

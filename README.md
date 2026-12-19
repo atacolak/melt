@@ -2,7 +2,7 @@
 
 A local voice studio built on Kokoro. Start with a sentence, give it a voice, then decide how it moves through pitch, timing, repetition and resonance. Save a character and let an application speak with that same design.
 
-**Serona** is included. Kore sets the rhythm. The decoder blends timbre from Kore (43.72%), Onyx (12.56%) and Emma (43.72%). A stepped pitch curve, longer vowels, an 88% machine mix and occasional tape repeats give the voice its character.
+**Serona Flow** is the default in the studio, CLI and speech API. The old ID `serona` still selects Flow unless you install a custom voice with that ID. Kore sets the rhythm. The decoder blends timbre from Kore (43.72%), Onyx (12.56%) and Emma (43.72%). A stepped pitch curve, longer vowels, a 91% machine mix and occasional tape repeats give the voice its character.
 
 [Studio guide](#design-a-voice) · [Agent integration](#connect-an-agent) · [How the synthesis works](DESIGN.md) · [Measurements](DESIGN.md#measurements)
 
@@ -29,7 +29,18 @@ Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text fil
 
 English prose expands common shorthand before phonemization. For example, `btw`, `ngl`, `tbh` and `tbf` become “by the way”, “not gonna lie”, “to be honest” and “to be fair”. See [chat_en.py](chat_en.py) for the vocabulary and lowercase-only forms. Some informal expansions include profanity. A local pronunciation or spelling takes precedence. Inline code, paths, usernames and URLs are excluded from this expansion. Unknown abbreviations follow the normal English front end.
 
-Use **Articulation → Presets → Asides** with `The result is, tbh, surprising.` It varies the final vowel before both commas independently (+35 to +80%) and lowers each detected aside by 1–3 semitones. English detection uses discourse markers and short inserted clauses within a single synthesis passage. It may miss uncommon phrasing. Click a detected aside or vowel to audition it. On a voice that already stretches stressed vowels, try **Long asides** (+80 to +135%) to make the difference clearer.
+Use **Articulation → Presets → Relay** with `The result is, tbh, surprising.` It varies the final vowel before both commas independently (+24 to +48%) and lowers each detected aside by 2–3 semitones. English detection uses discourse markers and short inserted clauses within a single synthesis passage. It may miss uncommon phrasing. Click a detected aside or vowel to audition it. Try **Veil** for a lighter aside with lengthened boundary vowels (+55 to +85%).
+
+### Articulation templates
+
+Open **Articulation → Presets**. Each button replaces only the articulation layer, including both ends of every range. Fusion, pitch, the take seed and layer switches stay in place.
+
+- **Model** restores neutral timing, phonetic detail and dynamics.
+- **Flow** draws out stressed vowels and spaces the sentences.
+- **Relay** uses quick, distinct syllables and lower asides. The full Entropy · Relay character uses Lewis rhythm, stepped pitch and occasional tape repeats.
+- **Veil** connects syllables and leans into commas. The full Viera · Veil character uses Nova rhythm and questions that rise and settle.
+
+Use the layer’s **Save as** to create a named preset in this browser. Each save creates a separate button. The character save and API publish actions remain separate.
 
 ### Direct vowel holds
 
@@ -43,7 +54,7 @@ Use **Articulation → Presets → Asides** with `The result is, tbh, surprising
 
 Percentages scale the planned vowel duration, after speed changes. A 100 ms vowel with a 50% lift lasts 150 ms. The duration grid is 25 ms, so distinct draws can result in the same duration. The narrower context wins. For instance, a number list overrides a comma, which overrides the general vowel setting. A 0–0 context range inherits the broader setting. **New take** redraws these values and also changes other seeded effects. Identical text and seed give repeatable draws.
 
-Older character snapshots retain active fixed offsets for compatibility. Bypassed timing stays neutral. Choose **Articulation → Presets → Model timing** to discard old offsets in the working copy. A contextual vowel hold overrides the old final-vowel stretch. An aside hold also supersedes the old additional aside gap.
+Older character snapshots retain active fixed offsets for compatibility. Bypassed timing stays neutral. Choose **Articulation → Presets → Model** to return the whole layer to its neutral settings. A contextual vowel hold overrides the old final-vowel stretch. An aside hold also supersedes the old additional aside gap.
 
 ### Keep edits while listening
 
@@ -80,8 +91,8 @@ Use double quotes around shell arguments containing apostrophes, or pipe plain t
 Pipe a text file or pass text as a single argument. Identify the sender separately from the voice.
 
 ```sh
-./melt-tts --web --sender editor --voice serona "Signal received."
-./melt-tts --web --sender researcher --voice serona < notes.txt
+./melt-tts --web --sender editor --voice serona-flow "Signal received."
+./melt-tts --web --sender researcher --voice serona-flow < notes.txt
 ```
 
 In an open studio, the queue appears above the transport. Select **Play** beside a message, expand **Queue** to inspect pending readings, or use × to remove a message. **Back to script** restores the previous design and playback position. The printed URL is a fallback when no studio is open. [Agent instructions](skills/melt-tts/SKILL.md) describe the same workflow.
@@ -112,27 +123,27 @@ A harness can invoke the CLI, send an HTTP request or use the [Python client](ex
 ```sh
 ./melt-tts --voices
 ./melt-tts --voices --json
-./melt-tts --voice serona --timing -o voice.wav "Signal received."
-python3 examples/speak.py "I can hear you." --voice serona > reply.wav
+./melt-tts --voice serona-flow --timing -o voice.wav "Signal received."
+python3 examples/speak.py "I can hear you." --voice serona-flow > reply.wav
 ```
 
-`--voices` (also `--characters` or `--list-voices`) lists installed API snapshots. Browser characters appear here once published. Select an entry under **API voices** in the studio or open `/?voice=serona` to try its controls without replacing the current script or dictionary. Use **Save as** to create a browser character. Open **API** to update a published snapshot explicitly.
+`--voices` (also `--characters` or `--list-voices`) lists installed API snapshots. Browser characters appear here once published. Select an entry under **API voices** in the studio or open `/?voice=serona-flow` to try its controls without replacing the current script or dictionary. Use **Save as** to create a browser character. Open **API** to update a published snapshot explicitly.
 
 Use `-o` for a file. It writes to a temporary file and replaces the destination on success. With shell redirection, the shell truncates a destination before the command starts. Ctrl+C cancels the local wait. A request already on the GPU may finish in the background.
 
-For a tool that accepts speech requests, configure the base URL as `http://127.0.0.1:8765/v1`, model `melt`, voice `serona` and format `wav`. This implements a subset of the OpenAI-style speech API.
+For a tool that accepts speech requests, configure the base URL as `http://127.0.0.1:8765/v1`, model `melt`, voice `serona-flow` and format `wav`. This implements a subset of the OpenAI-style speech API.
 
 ```sh
 curl -fsS http://127.0.0.1:8765/v1/audio/speech \
   -H 'Content-Type: application/json' \
-  -d '{"model":"melt","voice":"serona","input":"Signal received.","response_format":"wav"}' \
+  -d '{"model":"melt","voice":"serona-flow","input":"Signal received.","response_format":"wav"}' \
   -o voice.wav
 ```
 
 For a conversation, provide completed clauses from the language model as they arrive. Keep the audio sink open. Stop playback and close the response if the user interrupts. Pass text to the CLI over stdin or as an argument vector. Never construct shell code from generated speech.
 
 ```sh
-./melt-tts --voice serona --stream "Signal received. All systems are online." \
+./melt-tts --voice serona-flow --stream "Signal received. All systems are online." \
   | ffplay -loglevel error -nodisp -autoexit -f s16le -ar 24000 -ac 1 -
 ```
 
@@ -140,7 +151,7 @@ For a conversation, provide completed clauses from the language model as they ar
 from examples.speak import speak
 
 def say(text, sink):
-    for pcm in speak(text, voice="serona", stream=True):
+    for pcm in speak(text, voice="serona-flow", stream=True):
         sink.write(pcm)  # mono, 24 kHz, signed 16-bit little endian
 ```
 
