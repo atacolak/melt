@@ -4,7 +4,20 @@ const scriptKey=()=>isTR()?'meltReadingTR28':'meltScriptEN'
 const lexKey=()=>isTR()?'meltLexTR27':'meltLex13'
 const quoteKey=()=>isTR()?'meltQuotesTR28':'meltQuotes14'
 const sourceBook=()=>isTR()?MeltSpeech.library.tr:english
+// Temporary readings use the studio transport without replacing its saved script.
+let reading=null
+function scriptSettings(){
+ if(reading)return reading.options
+ return {lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'}
+}
+function readStatus(){
+ $('readingStatus').hidden=!reading
+ if(!reading)return
+ const source=reading.agent?ui('Ajandan','From agent')+' · '+reading.agent:ui('Geçici okuma','Temporary reading')
+ $('readLabel').textContent=source+'   ·   '+ui('Pasaj ','Passage ')+(part+1)+' / '+passages.length+'   ·   '+ui('Kayıtlı metin değişmedi','Saved script unchanged')
+}
 function readScript(){
+ if(reading)return MeltSpeech.passages(reading.text)
  const s=localStorage[scriptKey()]
  return s?MeltSpeech.passages(s):sourceBook()
 }
@@ -38,7 +51,7 @@ function installControls(){
   $('play').textContent=playing?ui('Ⅱ Duraklat','Ⅱ Pause'):ui('▶ Dinle','▶ Play')
   $('pieces').setAttribute('aria-label',ui('Pasajlar','Passages'))
   if(loaded&&!rendering)$('runstate').textContent=mode.toUpperCase()+ui(' · canlı',' · live')
-  fillPassages();list();panel();report();isolation();persist()
+  fillPassages();list();panel();report();isolation();readStatus();persist()
  }
  function isolation(){
   $('groupSpan').setAttribute('aria-pressed',String(singlePassage))
@@ -57,12 +70,16 @@ function installControls(){
  }
  const input=$('readingText'),dialog=$('readingBox')
  const original=()=>sourceBook().map(x=>x.text).join('\n')
- const scriptParts=()=>input.value.trim()===original()?sourceBook():MeltSpeech.passages(input.value)
+ const scriptParts=()=>input.value.length>60000?[]:input.value.trim()===original()?sourceBook():MeltSpeech.passages(input.value)
+ const help=()=>$('applyScript').hidden
+  ?ui('Ctrl + Enter ile bir kez oku. Kayıtlı metin değişmez.','Ctrl + Enter plays once and keeps your saved script.')
+  :ui('Sesli oku, bu metni bir kez çalar. Uygula, tarayıcıdaki metni değiştirir.','Read aloud plays once. Apply replaces the script saved in this browser.')
  let pendingPreview=0,generation=0
  function changed(){
   const parts=scriptParts()
-  $('readingInfo').textContent=parts.length+ui(' pasaj',' passages')
-  $('readingForm').querySelector('.primary').disabled=!parts.length
+  $('readingInfo').textContent=parts.length+ui(' pasaj',parts.length===1?' passage':' passages')+' · '+input.value.length.toLocaleString(en?'en':'tr')+' / '+(60000).toLocaleString(en?'en':'tr')
+  $('scriptHelp').textContent=input.value.length>60000?ui('Metin çok uzun. En fazla 60.000 karakter.','Text too long. Limit is 60,000 characters.'):help()
+  $('applyScript').disabled=$('readScriptNow').disabled=!parts.length
   clearTimeout(pendingPreview)
   const id=++generation
   $('spokenPreview').textContent=$('phonePreview').textContent=''
@@ -79,16 +96,48 @@ function installControls(){
    }catch(e){if(id===generation)$('spokenPreview').textContent=e.message}
   },240)
  }
- $('editText').onclick=()=>{
-  pause();input.value=localStorage[scriptKey()]||original()
-  $('scriptTitle').textContent=ui('Okuma metni','Script')+' · '+$('speechModel').selectedOptions[0].textContent
-  $('quoteMode').value=localStorage[quoteKey()]||(isTR()?'pause':'literal')
-  $('numMode').value=localStorage.meltNumbers14||'auto'
-  $('lex').value=localStorage[lexKey()]||''
-  $('scriptHelp').textContent=ui('Her satır yeni bir pasaj başlatır.','Each line starts a passage. Long lines split automatically.')
+ function openScript(fresh){
+  pause()
+  const options=scriptSettings()
+  input.value=fresh?'':reading?.text??localStorage[scriptKey()]??original()
+  $('scriptTitle').textContent=(fresh?ui('Metin okut','Read aloud'):ui('Okuma metni','Script'))+' · '+(current||draftName||$('voice').value)
+  $('quoteMode').value=options.quote
+  $('numMode').value=options.numbers
+  $('lex').value=Object.entries(options.lex).map(([k,v])=>k+' = '+v).join('\n')
+  $('advancedText').open=false
+  $('applyScript').hidden=fresh
   changed();dialog.showModal()
-  const offset=passages.slice(0,part).reduce((a,b)=>a+b.text.length+1,0)
+  const offset=fresh?0:passages.slice(0,part).reduce((a,b)=>a+b.text.length+1,0)
   input.focus();input.setSelectionRange(offset,offset)
+ }
+ $('editText').onclick=()=>openScript(false)
+ $('readNow').onclick=()=>openScript(true)
+ $('openTxt').onclick=()=>$('txtFile').click()
+ $('txtFile').onchange=async()=>{
+  const file=$('txtFile').files[0]
+  if(!file)return
+  $('txtFile').value=''
+  try{
+   if(file.size>240000)throw Error(ui('En fazla 60.000 karakter.','Limit is 60,000 characters.'))
+   const text=await file.text()
+   if(!dialog.open)return
+   input.value=text;changed();input.focus()
+  }catch(e){$('scriptHelp').textContent=e.message}
+ }
+ input.onkeydown=e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){
+   e.preventDefault()
+   if(!$('readScriptNow').disabled)$('readScriptNow').click()
+  }
+ }
+ $('exitRead').onclick=()=>{
+  if(!reading)return
+  pause()
+  const back=reading.back
+  reading=null
+  if(!back){location.replace('/');return}
+  passages=readScript();priorParts.clear();flow=back.flow;rehydrate=back
+  fillPassages();switchPart(Math.min(back.part,passages.length-1))
  }
  $('readingForm').oninput=changed;$('advancedText').ontoggle=changed
  $('readingCancel').onclick=()=>dialog.close()
@@ -102,13 +151,22 @@ function installControls(){
   try{
    const parts=scriptParts(),text=input.value.trim()
    if(!parts.length)return
-   parseLex($('lex').value)
+   const lex=parseLex($('lex').value)
+   if(e.submitter===$('readScriptNow')||$('applyScript').hidden){
+    const back=reading?reading.back:{part,flow,pos,selection,zoom,left,follow}
+    reading={text,back,agent:reading?.agent,options:{lex,quote:$('quoteMode').value,numbers:$('numMode').value}}
+    passages=parts;flow='next';rehydrate=null;mode='b';priorParts.clear()
+    dialog.close();fillPassages();switchPart(0);play()
+    return
+   }
    const unchanged=text===(localStorage[scriptKey()]||original())
    if(text===original())localStorage.removeItem(scriptKey())
    else localStorage[scriptKey()]=text
    localStorage[lexKey()]=$('lex').value
    localStorage[quoteKey()]=$('quoteMode').value
    localStorage.meltNumbers14=$('numMode').value
+   if(reading?.agent)history.replaceState(null,'','/')
+   reading=null;rehydrate=null
    dialog.close();passages=parts;priorParts.clear();fillPassages();switchPart(unchanged?Math.min(part,parts.length-1):0)
   }catch(err){$('scriptHelp').textContent=err.message}
  }
@@ -141,7 +199,7 @@ function installAPI(){
   try{await navigator.clipboard.writeText($('snippet').textContent);status.textContent=ui('Kopyalandı','Copied')}
   catch(e){status.textContent=e.message}
  }
- const profile=()=>({...snapshot(),name:current||draftName||field.value,lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'})
+ const profile=()=>({...snapshot(),name:current||draftName||field.value,...scriptSettings()})
  $('publish').onsubmit=async e=>{
   e.preventDefault()
   const prev=selected(),id=field.value

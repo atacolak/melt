@@ -89,6 +89,9 @@ function displayModel(key){
  if(voices.includes(prev))$('voice').value=prev
  $('editText').hidden=false;$('offer').hidden=isTR()||!offer;$('fresh').hidden=true
  $('pieces').setAttribute('aria-label',isTR()?ui('Türkçe pasajlar','Turkish passages'):ui('Meltdown pasajı','Meltdown passage'))
+ if(reading&&passages.length&&((before==='en')!==(key==='en'))){
+  reading.options={lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'}
+ }
  if(!passages.length||((before==='en')!==(key==='en'))){
   pause();discardNext();selection=drag=null;loaded=null;pos=left=0;zoom=1;follow=true;events=[];waitEnd=false
   passages=readScript()
@@ -99,7 +102,7 @@ function displayModel(key){
 }
 function fillPassages(){
  $('pieces').replaceChildren(...passages.map(({text,p,section},i)=>new Option(String(i+1).padStart(3,'0')+'  '+(section?section+'  ':p?'¶  ':'')+text.slice(0,95),i)))
- $('editText').textContent=ui('Metin ✎','Script ✎')
+ $('editText').textContent=reading?ui('Metni düzenle','Edit text'):ui('Metin ✎','Script ✎')
  $('editText').title=ui('Metni ve okunuşu düzenle','Edit script and pronunciation')
  $('pieces').value=String(part)
  $('prev').disabled=!part;$('next').disabled=part===passages.length-1
@@ -872,7 +875,7 @@ function detailStatus(){
 }
 
 function snapshot(){return {...speechOptions(),voice:$('voice').value,values:mix.slice(),style:0,seed,restricted,phones:[...phones],muted:order.filter(i=>muted.has(i)),synthesis:{...cfg,weights:cfg.weights.slice()}}}
-function persist(){sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
+function persist(){if(reading)return;sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
 window.addEventListener('pagehide',()=>{if(passages.length)persist()})
 function unpack(s){
  let cfg={...base,...s.synthesis}
@@ -912,11 +915,8 @@ function payload(id=part){
  let a=mode==='a'?reference:null
  let options=a?MeltLayers.effective(a.cfg,a.mix,new Set(a.muted||[])).design:
   mode==='a'?{...base,trimTail:0}:MeltLayers.effective(cfg,mix,muted).design
- let lex={}
- for(let a of ((isTR()?localStorage.meltLexTR27:localStorage.meltLex13)??'').split('\n')){
-  let j=a.indexOf('=');if(j>0)lex[a.slice(0,j).trim()]=a.slice(j+1).trim()
- }
- return {...(a?MeltSpeech.fields(MeltSpeech.mode(a)):speechOptions()),text:passages[id].text,dictionary:Readings.revision,paragraphEnd:!!passages[id+1]?.p,design:options,opts:[0,0,0,a?Math.max(0,voices.indexOf(a.voice)):$('voice').selectedIndex,0,-1,0,0],v14:true,trace:true,lex,quote:isTR()?localStorage.meltQuotesTR28||'pause':localStorage.meltQuotes14||'literal',numbers:localStorage.meltNumbers14||'auto'}
+ const optionsText=scriptSettings()
+ return {...(a?MeltSpeech.fields(MeltSpeech.mode(a)):speechOptions()),text:passages[id].text,dictionary:Readings.revision,paragraphEnd:!!passages[id+1]?.p,design:options,opts:[0,0,0,a?Math.max(0,voices.indexOf(a.voice)):$('voice').selectedIndex,0,-1,0,0],v14:true,trace:true,...optionsText}
 }
 function settings(){
  if(mode==='a'&&reference)return MeltLayers.effective(reference.cfg,reference.mix,new Set(reference.muted||[])).values
@@ -974,6 +974,7 @@ async function warm(){
  }
 }
 function labelPart(){
+ readStatus()
  if(loaded){
   $('groupSpan').textContent=groupLabel()
   priorParts.set(loaded.after,loaded.first)
@@ -1000,11 +1001,13 @@ async function setup(){
    else return
   }
   if(ended){
+   if(!playing)return
    if(canChain()){
     waitEnd=true
     if(queued)adopt(queued,0,false)
     else{$('runstate').textContent=ui("Sonraki pasaj hazırlanıyor","Preparing next passage");warm()}
-   }else{pause();seek(0)}
+   }else if(reading&&flow==='next'&&!selection){stopReading()}
+   else{pause();seek(0)}
    return
   }
   pos=p;mark(Math.max(0,i-1))
@@ -1044,7 +1047,7 @@ async function obtain(req,id,stale=()=>false){
   let {r,memo:hit}=await obtainOne({...req,text:passages[i].text,paragraphEnd:!!passages[i+1]?.p},i)
   memo=memo&&hit;return r
  }
- if(req.language==='tr'||localStorage.meltScriptEN||singlePassage){
+ if(reading||req.language==='tr'||localStorage.meltScriptEN||singlePassage){
   const src=await take(id)
   if(stale())return {}
   return {r:joinTakes([{...src,part:id}],id,hash),memo}
@@ -1081,7 +1084,8 @@ async function obtainOne(req,id){
   let hash=JSON.stringify(req),r=cache.get(hash),memo=!!r
   if(!r){
    let res
-   try{
+   if(reading)res=await fetchData(req)
+   else try{
     const hex=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(hash)))).join('-')
     let storage=await caches.open('melt-lab-28'),url='/lab-entry/'+hex
     res=await storage.match(url)
@@ -1106,11 +1110,21 @@ function mark(i){
   if(x<4||x+el.offsetWidth>box.clientWidth*.9)box.scrollLeft+=x-box.clientWidth*.34
  }
 }
+function stopReading(){
+ pause();discardNext();waitEnd=false;selection=null;loop=flow==='repeat'
+ if(part&&reading)switchPart(0)
+ else if(loaded){sendMix();seek(0)}
+}
+$('halt').onclick=stopReading
 function pause(){playing=false;work?.port.postMessage({running:false});$('play').textContent=ui("▶ Dinle","▶ Play")}
 function play(){
  ctx.resume();demo?.stop();stopVowels();playing=true;$('play').textContent=ui("Ⅱ Duraklat","Ⅱ Pause")
- if(loaded){work.port.postMessage({running:true});warm()}
- if(!loaded&&!rendering)request(0)
+ if(loaded){
+  if(waitEnd&&queued)adopt(queued,0,false)
+  else if(!waitEnd)work.port.postMessage({running:true})
+  warm()
+ }
+ if(!loaded&&!rendering&&!pending)request(0)
 }
 function seek(t){
  if(!loaded)return
@@ -1410,12 +1424,18 @@ async function drain(){
  try{
  while(pending){
   let {token,part:id,req}=pending;pending=null
-  let {r,memo}=await obtain(req,id,()=>token!==job)
+  const slow=setTimeout(()=>{
+   if(token===job&&!loaded)$('runstate').textContent=ui('Yanıt bekleniyor · ilk açılış birkaç saniye sürebilir','Waiting for audio · first load can take several seconds')
+  },1100)
+  let result
+  try{result=await obtain(req,id,()=>token!==job)}
+  finally{clearTimeout(slow)}
+  const {r,memo}=result
   if(token!==job)continue
   await init;install(r);$('ear').disabled=false;$('wav').disabled=false
   $('runstate').className='';$('runstate').textContent=(mode==='a'?'A':'B')+' · '+(memo?ui("önbellek","cache"):r.m[0][11].render+' ms')
  }
- }catch(ex){if(!pending)error(ex.message)}
+ }catch(ex){if(!pending){if(!loaded)pause();error(ex.message)}}
  finally{rendering=false;if(pending)drain()}
 }
 async function fetchData(req,storage,url){
@@ -1796,7 +1816,7 @@ $('profiles').onchange=()=>{
 }
 function switchPart(i){
  if(i<0||i>=passages.length)return
- part=i;events=[];selection=drag=null;loop=flow==='repeat';pos=left=0;zoom=1;follow=true;waitEnd=false;loaded=null;work?.port.postMessage({running:false})
+ part=i;readStatus();events=[];selection=drag=null;loop=flow==='repeat';pos=left=0;zoom=1;follow=true;waitEnd=false;loaded=null;work?.port.postMessage({running:false})
  $('pieces').value=String(part);$('prev').disabled=!part;$('next').disabled=part===passages.length-1
  $('groupSpan').textContent='';$('phrase').textContent=passages[part].text;$('report').textContent='';$('time').textContent='…'
  summary();persist();request(0)
@@ -1969,6 +1989,14 @@ function startOffer(next){
   mode='b';two=true;panel();switchPart(cue.part)
  }else modify(true)
 }
+async function checkInbox(){
+ if(document.hidden)return
+ try{
+  const {id}=await (await fetch('/v1/readings',{cache:'no-store'})).json()
+  $('incoming').hidden=!id||id===localStorage.meltSeen
+  if(id)$('incoming').href='/?read='+encodeURIComponent(id)
+ }catch{}
+}
 async function boot(){
  $('voice').replaceChildren(...voices.map(s=>new Option(s,s)))
  init=setup();await MeltSpeech.init()
@@ -2007,25 +2035,48 @@ async function boot(){
  }
  if(query.has('part'))s.part=Math.trunc(Number(query.get('part')))||0
  if(s.language==='tr'&&!MeltSpeech.library.tr.length)s={}
+ const token=query.get('read')
+ let readError=''
+ if(token){
+  try{
+   const resp=await fetch('/v1/readings/'+encodeURIComponent(token),{cache:'no-store'})
+   if(!resp.ok)throw Error(ui('Okuma bağlantısının süresi doldu. Metni yeniden gönder.','Reading link expired. Send the text again.'))
+   const {text,profile,voice}=await resp.json()
+   if(!MeltSpeech.passages(text).length)throw Error(ui('Metin boş.','Missing text.'))
+   const {lex={},quote=profile.language==='tr'?'pause':'literal',numbers='auto'}=profile
+   reading={text,agent:voice,back:null,options:{lex,quote,numbers}}
+   s={...profile,current:'',draftName:profile.name,flow:'next',part:0}
+   localStorage.meltSeen=token
+  }catch(e){readError=e.message}
+ }
+ checkInbox()
+ document.addEventListener('visibilitychange',checkInbox)
  otherDraft=s.otherDraft||null
  tab=s.tab??4;page=s.page||0;flow=s.flow||'repeat';speed=s.speed||1;rehydrate=s;apply(s)
  if(current===edition&&Object.hasOwn(JSON.parse(localStorage.land8||'{}'),'Serona'))$('reference').value='Serona'
  await Readings.init(()=>{discardNext();request(0)})
  await init
- if(query.get('speech')==='tr'&&!isTR()&&MeltSpeech.library.tr.length){
+ if(readError||query.get('read')===''){
+  rehydrate=null
+  $('readNow').click()
+  if(readError)$('scriptHelp').textContent=readError
+  $('readingBox').addEventListener('close',()=>{if(!reading&&!loaded&&!pending&&!timer)switchPart(Math.min(s.part||0,passages.length-1))},{once:true})
+  history.replaceState(null,'','/')
+ }else if(query.get('speech')==='tr'&&!isTR()&&MeltSpeech.library.tr.length){
   $('speechModel').value='tr';$('speechModel').onchange()
  }else switchPart(limit(s.section??s.part??0,0,passages.length-1))
  if(query.has('profile')||query.has('speech')||query.has('part'))history.replaceState(null,'','/')
- if(!isTR()&&sessionStorage.meltUndo18&&!handoff){
+ if(!reading&&!isTR()&&sessionStorage.meltUndo18&&!handoff){
   let u=JSON.parse(sessionStorage.meltUndo18);restoreOffer=u.prev;offer=u.offer
   $('offer').textContent=ui("Deneme öncesine dön","Return to draft");$('offer').hidden=false
- }else sessionStorage.removeItem('meltUndo18')
+ }else if(!reading)sessionStorage.removeItem('meltUndo18')
  if(query.has('offer'))readOffer()
  requestAnimationFrame(frame)
  setInterval(async()=>{
+  checkInbox()
   try{
    let html=await fetch('index.html',{cache:'no-store'}).then(r=>r.text()),build=html.match(/name="melt-build" content="([^"]+)"/)?.[1]
-   if(build&&build!==document.querySelector('[name=melt-build]').content&&!drag&&!document.querySelector('dialog[open], input:active')){persist();location.reload()}
+   if(build&&build!==document.querySelector('[name=melt-build]').content&&!drag&&!playing&&!reading&&!document.querySelector('dialog[open], input:active')){persist();location.reload()}
   }catch{}
  },12000)
 }

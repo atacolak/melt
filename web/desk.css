@@ -438,3 +438,19 @@ dialog textarea,dialog input:not([type=range]){color:var(--ink);background:#1013
 .pairFilter label{font-size:12px}
 .pairChips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
 .pairChips button{padding:4px 8px;background:#15181d}
+
+#readNow{color:var(--mint);background:#19332f;border-color:#32574e;font-weight:600}
+#readNow:hover{background:#22453f}
+#incoming,#readingStatus{font-size:12px;color:var(--mint)}
+#incoming{text-underline-offset:3px}
+#readingStatus{margin:0 0 10px;padding:0 0 8px;border-bottom:1px solid var(--line);gap:5px}
+#readingStatus button{padding:4px 8px}
+#readLabel{max-width:100%;overflow-wrap:anywhere}
+#halt{color:#ccc;font-size:13px}
+#readingBox #readingText{min-height:150px;max-height:40vh}
+#readingBox #lex{min-height:80px}
+#readingBox .bar{gap:8px}
+#readingInfo{margin-right:auto;font:11.5px var(--mono);color:var(--mint)}
+#scriptHelp{flex:1 1 260px}
+#readingBox .bar:last-child{border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:540px){#readingBox{padding:14px}#readingBox .bar{gap:5px}#readingBox .bar button{padding:6px 8px}#readingBox #readingText{height:28vh}}

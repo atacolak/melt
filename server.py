@@ -1,5 +1,5 @@
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
-import re,hashlib,tempfile
+import re,hashlib,tempfile,secrets
 import wave,io,subprocess,json,threading,os,struct,select,time
 from pathlib import Path
 import shlex,sys
@@ -162,7 +162,31 @@ def voice_list():
   p=read_voice(key)
   yield dict(id=key,name=p.get('name',key),revision=revision(p),**speech_mode(p))
 
+# Local handoffs are short-lived. Never put pasted text in a URL or a log.
+readings={}
+reading_guard=threading.Lock()
+
+def handoff(key=None,item=None):
+ with reading_guard:
+  now=time.monotonic()
+  while readings:
+   first=next(iter(readings))
+   if readings[first][0]>now:break
+   del readings[first]
+  if item is not None:
+   if len(readings)>=16:del readings[next(iter(readings))]
+   key=secrets.token_urlsafe(18)
+   readings[key]=(now+3600,item)
+   return dict(id=key)
+  if key is None:return dict(id=next(reversed(readings),None))
+  return readings.get(key,(None,None))[1]
+
 class Handler(SimpleHTTPRequestHandler):
+ def handle(self):
+  try:super().handle()
+  except (BrokenPipeError,ConnectionResetError):
+   # A cancelled command or a closed browser tab no longer needs the audio.
+   self.close_connection=True
  def __init__(self,*args,**kwargs):
   super().__init__(*args,directory=str(ROOT/'web'),**kwargs)
  def as_json(self,obj):
@@ -176,6 +200,11 @@ class Handler(SimpleHTTPRequestHandler):
   if url.path in ('/anatomi','/anatomi/','/anatomi/index.html'):
    self.send_response(302);self.send_header('Location','/'+('?'+url.query if url.query else ''));self.end_headers();return
   if url.path=='/v1/voices':return self.as_json(dict(voices=list(voice_list())))
+  if url.path=='/v1/readings':return self.as_json(handoff())
+  if url.path.startswith('/v1/readings/'):
+   entry=handoff(url.path[len('/v1/readings/'):])
+   if not entry:return self.invalid('Reading expired. Send the text again.',404)
+   return self.as_json(entry)
   if url.path=='/library.json':
    def source(key):
     path=DATA/(key+'.json')
@@ -203,16 +232,27 @@ class Handler(SimpleHTTPRequestHandler):
  def do_POST(self):
   speech=self.path=='/v1/audio/speech'
   dictionary_call=self.path=='/v1/pronunciations'
+  reading=self.path=='/v1/readings'
   hosts=HOSTS
   origin=self.headers.get('Origin')
-  if self.headers.get('Host') not in hosts or self.headers.get_content_type()!='application/json' or (not (speech or dictionary_call) and self.path not in ('/take','/v1/voices')) or (origin not in tuple('http://'+h for h in hosts) and not ((speech or dictionary_call) and origin is None)):
+  api=speech or dictionary_call or reading
+  if (self.headers.get('Host') not in hosts or self.headers.get_content_type()!='application/json'
+      or not (api or self.path in ('/take','/v1/voices'))
+      or not (origin in tuple('http://'+h for h in hosts) or (api and origin is None))):
    return self.send_error(403)
   mime='application/octet-stream'
   started=time.perf_counter()
   try:
    n=int(self.headers.get('Content-Length','0'))
-   if not 0<n<=12000:raise ValueError('Request too long')
+   # A JSON-escaped supplementary character can take 12 bytes.
+   if not 0<n<=(60000*12+256 if reading else 12000):raise ValueError('Request too long')
    req=json.loads(self.rfile.read(n))
+   if reading:
+    value=req.get('input')
+    if not isinstance(value,str) or not 0<len(value.encode('utf-16-le'))<=120000 or not any(c.isalnum() for c in value):
+     raise ValueError('Send 1–60,000 characters including words or digits.')
+    key=voice_id(req.get('voice','serona'))
+    return self.as_json(handoff(item=dict(voice=key,profile=read_voice(key),text=value)))
    if self.path=='/v1/voices':
     return self.install_voice(req)
    if dictionary_call:

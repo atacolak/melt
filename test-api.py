@@ -7,6 +7,8 @@ import threading
 import urllib.error
 import urllib.request
 import wave
+import subprocess
+import sys
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 
@@ -40,6 +42,21 @@ def run():
             assert call('/anatomi/')[0] == call('/')[0]
             call('/server.py',expected=404)
             voice = json.loads(call('/library.json')[0])['starter']
+            # A handoff needs no model and must preserve newlines and the exact voice.
+            source = 'Signal received.\n' + 'The next sentence. ' * 100
+            cli = [sys.executable, str(server.ROOT/'melt-tts'), '--url', root+'/v1/audio/speech']
+            url = subprocess.check_output(cli + ['--web'], input=source, text=True).strip()
+            token = json.loads(call('/v1/readings')[0])['id']
+            assert url == root + '/?read=' + token
+            item, headers = call('/v1/readings/' + token)
+            assert json.loads(item) == {'text':source, 'voice':'serona', 'profile':voice}
+            assert headers['Cache-Control']=='no-store' and server.worker is None
+            call('/v1/readings', {'input':'   '}, expected=422)
+            call('/v1/readings', {'input':'a' * 60001}, expected=422)
+            call('/v1/readings', {'input':'Hi', 'voice':'unknown'}, expected=422)
+            server.readings[token] = (0, None)
+            call('/v1/readings/' + token, expected=404)
+            assert json.loads(call('/v1/readings')[0])['id'] is None
             install = dict(id='studio-check',profile=voice)
             call('/v1/voices',install,expected=403)
             call('/v1/voices',dict(id='../oops',profile=voice),origin=True,expected=422)
@@ -55,10 +72,17 @@ def run():
             with wave.open(io.BytesIO(audio)) as w:
                 assert (w.getframerate(),w.getsampwidth(),w.getnchannels())==(24000,2,1)
                 assert w.getnframes()==json.loads(h['X-Melt-Timing'])['frames']
+            output = server.DATA/'test.wav'
+            output.write_bytes(b'previous')
+            failed = subprocess.run(cli + ['--voice','missing','-o',str(output),'Signal received.'],capture_output=True)
+            assert failed.returncode and output.read_bytes() == b'previous'
+            subprocess.run(cli + ['--voice','serona','-o',str(output),'Signal received.'],check=True)
+            with wave.open(str(output)) as w:
+                assert w.getframerate()==24000 and w.getnframes()>0
             pcm, h = call('/v1/audio/speech',dict(body,stream=True,response_format='pcm'))
             info = json.loads(h['X-Melt-Timing'])
             assert info['segments']==2 and len(pcm)>info['frames']*2 and len(pcm)%2==0
-            print('PASS: studio redirect, static boundary, voice snapshots, WAV and streamed PCM')
+            print('PASS: studio redirect, readings, expiry, static boundary, voice snapshots, atomic output, WAV and streamed PCM')
         finally:
             api.shutdown()
             if server.worker:

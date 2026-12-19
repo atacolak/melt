@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Read one short utterance from stdin or argv. Write only audio to stdout."""
+"""Read stdin or argv. Use --web for a studio player link, or redirect audio to a file."""
+from pathlib import Path
+import os,subprocess,tempfile,threading,urllib.parse
 import json,sys,time,http.client,argparse,urllib.request,urllib.error
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument('text',nargs='*')
@@ -7,11 +9,13 @@ cli.add_argument('--voice',default='serona',help='Voice ID from the studio API p
 cli.add_argument('--lang','--language',choices=['en','tr'])
 cli.add_argument('--engine',choices=['kokoro','kikiri','kikiri-nisan'],help='Defaults to Kokoro for English, Kikiri for Turkish. Nisan replaces the voice blend.')
 cli.add_argument('--format',choices=['wav','pcm','mp3'],default=None)
+cli.add_argument('-o','--output',type=Path,help='Write a complete audio file atomically, keeping any previous file if interrupted.')
 cli.add_argument('--timing',action='store_true')
 cli.add_argument('--url',default='http://127.0.0.1:8765/v1/audio/speech')
 cli.add_argument('--trim',action='store_true',help='Trim quiet lead-in, keeping 40 ms before speech (WAV/PCM)')
 cli.add_argument('--stream',action='store_true',help='Send each completed phrase to stdout as 24 kHz mono s16le PCM. Without text, accept one utterance per stdin line.')
 op=cli.add_mutually_exclusive_group()
+op.add_argument('--web',action='store_true',help='Send up to 60,000 characters to the local player and print its one-hour link. Playback starts only on Play.')
 op.add_argument('--try',dest='trial',nargs=2,metavar=('TERM','SPELLING'),help='Audition one respelling, without saving it.')
 op.add_argument('--learn',nargs=2,metavar=('TERM','SPELLING'),help='Save an approved spelling to the shared dictionary.')
 op.add_argument('--suggest',metavar='TERM',help='List candidate respellings without changing the shared dictionary.')
@@ -19,6 +23,10 @@ op.add_argument('--forget',metavar='TERM')
 op.add_argument('--lexicon',action='store_true')
 a=cli.parse_args()
 mode={k:v for k,v in dict(language=a.lang,engine=a.engine).items() if v}
+if a.web and (mode or a.stream or a.output or a.format or a.trim):
+ cli.error('--web takes a published --voice and text. Use the studio for playback settings.')
+if a.output and (a.stream or a.learn or a.forget or a.lexicon or a.suggest):
+ cli.error('--output requires a non-streaming audio request')
 if a.stream and a.format not in (None,'pcm'):cli.error('--stream uses pcm')
 a.format=a.format or ('pcm' if a.stream else 'wav')
 if a.trim and a.format=='mp3':cli.error('--trim supports wav or pcm')
@@ -39,18 +47,45 @@ def trim_lead(body):
   w.setparams((1,2,24000,0,'NONE',''));w.writeframes(raw)
  return result.getvalue()
 def request(url,data):
- return urllib.request.urlopen(urllib.request.Request(url,data=json.dumps({**data,**mode}).encode(),headers={'Content-Type':'application/json'}),timeout=180)
+ req=urllib.request.Request(url,data=json.dumps({**data,**mode},ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
+ try:return urllib.request.urlopen(req,timeout=180)
+ except urllib.error.URLError as e:
+  # Only the local workstation installation has a sibling launcher. Never
+  # retry a submitted utterance or launch a service for a remote URL.
+  launcher=Path(__file__).resolve().with_name('melt-start')
+  if not isinstance(e.reason,ConnectionRefusedError) or a.url!=cli.get_default('url') or not launcher.is_file():raise
+  subprocess.run([str(launcher)],stdout=subprocess.DEVNULL,check=True,timeout=15)
+  return urllib.request.urlopen(req,timeout=180)
+
+def write_audio(body):
+ if not a.output:
+  sys.stdout.buffer.write(body)
+  return
+ with tempfile.NamedTemporaryFile(dir=a.output.parent,delete=False) as f:
+  try:
+   f.write(body)
+   f.close()
+   os.replace(f.name,a.output)
+  finally:Path(f.name).unlink(missing_ok=True)
+
 def speak(msg):
  data=dict(model='melt',voice=a.voice,input=msg,response_format=a.format,stream=a.stream)
  if a.trial:
   data['pronunciation']=dict(zip(('term','spelling'),a.trial))
   if not msg:data['input']=a.trial[0]
  t=time.perf_counter()
- with request(a.url,data) as r:
+ if sys.stdout.isatty() and not a.output:
+  cli.error('Use --web for playback, -o speech.wav for a file, or pipe audio to a player.')
+ timer=threading.Timer(.8,lambda:print('MELT · waiting for audio. The first request after idle may take several seconds. Ctrl+C cancels.',file=sys.stderr,flush=True))
+ timer.daemon=True
+ if sys.stderr.isatty():timer.start()
+ try:response=request(a.url,data)
+ finally:timer.cancel()
+ with response as r:
   if a.timing:print(r.headers.get('X-Melt-Timing'),file=sys.stderr)
   if not a.stream:
    body=r.read()
-   sys.stdout.buffer.write(trim_lead(body) if a.trim else body)
+   write_audio(trim_lead(body) if a.trim else body)
    return
   first=True
   while True:
@@ -66,7 +101,14 @@ def speak(msg):
    first=False
   if a.timing:print('complete_ms',round(1000*(time.perf_counter()-t),1),file=sys.stderr)
 try:
- if a.learn or a.forget or a.lexicon or a.suggest:
+ if a.web:
+  if not a.text and sys.stdin.isatty():cli.error('--web needs text or piped stdin')
+  msg=' '.join(a.text) if a.text else sys.stdin.read(60001)
+  if not a.url.endswith('/v1/audio/speech'):cli.error('--web requires a MELT /v1/audio/speech URL')
+  base=a.url.rsplit('/v1/audio/speech',1)[0]
+  with request(base+'/v1/readings',dict(voice=a.voice,input=msg)) as r:
+   print(base+'/?read='+urllib.parse.quote(json.load(r)['id'],safe=''))
+ elif a.learn or a.forget or a.lexicon or a.suggest:
   if a.text:cli.error('Dictionary commands do not accept input text')
   data=dict(action='list')
   if a.learn:data=dict(action='save',term=a.learn[0],spelling=a.learn[1])
@@ -78,5 +120,10 @@ try:
   for line in sys.stdin:
    if line.strip():speak(line.strip())
  else:speak(' '.join(a.text) if a.text or a.trial else sys.stdin.read())
+except KeyboardInterrupt:
+ print('MELT · cancelled.',file=sys.stderr)
+ sys.exit(130)
 except urllib.error.HTTPError as e:sys.exit(e.read().decode())
+except urllib.error.URLError as e:sys.exit('MELT · '+str(e.reason)+'. Check that the studio is running.')
+except subprocess.SubprocessError as e:sys.exit('MELT · studio startup failed: '+str(e))
 except (OSError,http.client.HTTPException) as e:sys.exit(str(e))

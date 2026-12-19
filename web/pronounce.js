@@ -60,8 +60,8 @@ const Readings=(()=>{
   forget.hidden=!entry();forget.disabled=busy
   term.disabled=spelling.disabled=busy
   name.textContent=(mode().engine==='kikiri-nisan'?'Nisan':current||$('voice').value)+' · '+(entry()?ui('Kayıtlı okunuş','Saved reading')+'  '+entry().spelling:ui('Modelin okunuşu','Model reading'))
-  let local=(mode().language==='tr'?localStorage.meltLexTR27:localStorage.meltLex13)||''
-  shadow.textContent=local.split('\n').some(s=>fold(s.split('=')[0])===key())?ui('Bu kelimeyi tarayıcıdaki kişisel sözlük değiştiriyor. Ortak okunuşu duymak için oradaki satırı kaldır.','A browser override takes priority. Remove it in the studio to hear the shared reading.'):''
+  let local=Object.keys(scriptSettings().lex)
+  shadow.textContent=local.some(s=>fold(s)===key())?ui('Bu kelimeyi tarayıcıdaki kişisel sözlük değiştiriyor. Ortak okunuşu duymak için oradaki satırı kaldır.','A browser override takes priority. Remove it in the studio to hear the shared reading.'):''
   for(let b of context.children)b.setAttribute('aria-pressed',String(clean(b.textContent)===key()))
  }
  function choose(word){

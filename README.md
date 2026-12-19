@@ -21,6 +21,21 @@ uv pip install -r requirements.txt
 
 Open [MELT](http://127.0.0.1:8765/) in Chrome or Firefox. The first render initializes the language pipeline and model. After setup, synthesis can run offline. The fetcher checks the model and all 14 voice packs against [model.sha256](model.sha256). Weights, private recordings, custom reading material and personal dictionaries are excluded from Git.
 
+## Read aloud
+
+Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text file. Use **Ctrl/Command + Enter** to play it once in the selected design. Long lines split into passages. Pause to hold the current position, click a word to seek, or press **■** to stop and rewind. Use **Edit text** to make changes or **Back to script** to leave the temporary reading. The **Apply** action explicitly replaces the browser script. WAV export covers the current rendered passage.
+
+To hand off text from an agent, pass plain text over stdin or as an argument.
+
+```sh
+./melt-tts --web --voice serona "Signal received."
+./melt-tts --web --voice serona < article.txt
+```
+
+Give the listener the printed URL. It opens on the machine running the studio. An open studio also shows **Agent text** for the latest arrival. The player loads the voice snapshot captured at submission and waits for the listener. New submissions leave playback alone. The [agent instructions](skills/melt-tts/SKILL.md) use the same command.
+
+The local server holds the last 16 readings in memory for up to an hour. Restarting it invalidates links. Each reading accepts up to 60,000 UTF-16 code units. Model and language limits still apply to individual passages. Treat links as private. Other clients on this machine can read the latest submission.
+
 ## Design a voice
 
 1. Open **Script**, enter the text and apply it. Each line starts a passage. Use **Current passage** for a quick edit. Restore the included reading whenever you like.
@@ -36,9 +51,11 @@ A harness can invoke the CLI, send an HTTP request or use the [Python client](ex
 
 ```sh
 curl -fsS http://127.0.0.1:8765/v1/voices
-./melt-tts --voice serona --timing "Signal received." > voice.wav
+./melt-tts --voice serona --timing -o voice.wav "Signal received."
 python3 examples/speak.py "I can hear you." --voice serona > reply.wav
 ```
+
+Use `-o` for a file. It writes to a temporary file and replaces the destination on success. With shell redirection, the shell truncates a destination before the command starts. Ctrl+C cancels the local wait. A request already on the GPU may finish in the background.
 
 For a tool that accepts speech requests, configure the base URL as `http://127.0.0.1:8765/v1`, model `melt`, voice `serona` and format `wav`. This implements a subset of the OpenAI-style speech API.
 
@@ -66,6 +83,8 @@ def say(text, sink):
 
 | Request | Behavior |
 | --- | --- |
+| `POST /v1/readings` | Submit `input` and `voice`. Use the returned `id` as `/?read=<id>` on the studio host. |
+| `GET /v1/readings` | Most recent ID. Append `/<id>` to retrieve that reading and its voice snapshot. |
 | `GET /v1/voices` | Installed voice IDs, languages, engines and revisions |
 | `POST /v1/audio/speech` | `input` up to 1,200 characters. Choose `wav`, `mp3` (default) or raw `pcm`. Speed is controlled by the character. |
 | `stream: true` with `response_format: "pcm"` | HTTP chunks as each phrase finishes. Network reads may split or combine phrases. |
@@ -105,4 +124,4 @@ node test-repeat.cjs
 .venv/bin/python test-api.py
 ```
 
-The final two checks use installed model weights. The API test runs with temporary data and checks redirects, snapshot conflicts, WAV decoding and multi-phrase PCM delivery.
+The final two checks use installed model weights. The API test runs with temporary data and checks redirects, reading expiry, snapshot conflicts, atomic file output, WAV decoding and multi-phrase PCM delivery.
