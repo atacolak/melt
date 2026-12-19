@@ -175,8 +175,11 @@ def run(req):
  lex=req.get('lex',{})
  if not isinstance(lex,dict) or len(lex)>144 or any(len(k)>50 or not isinstance(v,str) or len(v)>80 for k,v in lex.items()):raise ValueError('Sözlük sınırı')
  options=dict(quote=req.get('quote','literal'),numbers=req.get('numbers','auto'),lex=lex)
+ asides=[]
+ detect=lang=='en' and (req.get('preview') or isinstance(req.get('design'),dict) and
+         any(req['design'].get(k) for k in ('asideGap','asideTone')))
  if lang=='tr':spoken,words,notes,norm,g2p=turkish.compile_tr(s,base=engine=='kokoro',**options)
- else:spoken,words,notes,norm,g2p=compile_text(s,**options)
+ else:spoken,words,notes,norm,g2p=compile_text(s,asides=asides if detect else None,**options)
  events=[]
  for w in words:
   name=''.join(x[0] for x in w);ph=w[0][1]
@@ -234,6 +237,9 @@ def run(req):
   if not req.get('paragraphEnd'):controls['paragraph']=0
   nums={i for i,w in enumerate([a for a in events if a[0].endswith(',')]) if w[9]=='sayı'}
   limits={v.start()+1 for i,v in enumerate(re.finditer(',',ps)) if i in nums}
+  if asides:
+   commas=[v.start()+1 for v in re.finditer(',',ps)]
+   controls['asides']=[(commas[i],commas[i+1],name) for i,name in asides if i+1<len(commas)]
   x,duration,freq,trace=anatomy.synth(model,ps,ref,bank,controls,limits,req.get('trace'),decoder=voice_decoder(model,controls['trDecoder']))
  else:
   o=model(ps,ref,return_output=True)

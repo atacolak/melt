@@ -657,7 +657,7 @@ function arrangeFields(){
  const columns={
   0:[[ui("Merkez","Centre"),'limitPitch','pitchCeiling','scope','follow','center','span'],[ui("Basamak ve bitiş","Steps and ending"),'stepChance','jump','stepSeed','landing','drift']],
   1:[[ui("Geçiş","Transition"),'carry','inertia','up','down'],[ui("Nota ve tepki","Note response"),'stairs','hyst','overshoot','release']],
-  2:[[ui("Ritim","Rhythm"),'rate','phrase','comma','listGap','paragraph'],[ui("Durak çevresi","Around pauses"),'lengthen','ending','reset']],
+  2:[[ui("Ritim","Rhythm"),'rate','phrase','comma','listGap','paragraph'],[ui("Durak çevresi","Around pauses"),'lengthen','ending','reset','asideGap','asideTone']],
   3:[[ui("Ses ayrımı","Definition"),'detail','memory','n'],[ui("Ünlüler","Vowels"),'vClass','vowel']],
   6:[[ui("Ünlü zarfı","Vowel envelope"),'env'],[ui("Tiz ayrıntılar","High frequencies"),'bypass']],
   7:[[ui("Tekrar","Repeat"),'p87','p49'],[ui("Dağılım","Distribution"),'p4','p91']],
@@ -728,6 +728,7 @@ function panel(){
  if(tab===5){controls=[];oscillatorEditor()}
  for(let [key,title,min,max,d,unit,help,step] of controls){
   if(['jump','jumpMax','stepChance','stepSeed'].includes(key)&&cfg.scope!==5)continue
+  if(isTR()&&key.startsWith('aside'))continue
   if(key.startsWith('question')&&key!=='questionScope'&&!cfg.questionScope)continue
   if(key==='pitchCeiling'&&!cfg.limitPitch)continue
   if(key==='jumpMax'||key==='stepSeed'||key==='oscHigh'||(key==='oscLow'&&!cfg.autoOsc)||(key==='root'&&cfg.autoOsc))continue
@@ -850,6 +851,11 @@ function detailStatus(){
    let q=button('▶ '+name,()=>listenHere(t));q.append(node('span',a+' → '+b));q.title=ui("İstenen adım ","Requested step ")+interval+ui(" yarım ses · modelin uyguladığı perde "," semitones · applied ")+a+' → '+b+' Hz';edges.append(q)
   }
  }else if(cfg.scope===5&&!muted.has(0))edges.append(node('small',ui("Bu pasajda ","This passage has ")+(T.eligible||0)+ui(" uygun kelime, 0 basamak."," eligible words, 0 steps.")))
+ }
+ if(tab===2&&!muted.has(2))for(const [a,b,name] of (T.asides||[]).slice(0,4)){
+  const play=button('▶ '+name,()=>listenHere(a/80))
+  play.title=ui('Ara sözü dinle','Listen to the aside')
+  edges.append(play)
  }
  if((tab===2||tab===3)&&!muted.has(tab)&&loaded.edits?.length){
   const picks=[],seen=new Set()
@@ -1038,7 +1044,7 @@ async function setup(){
 // remain local to each request. Cached records are never shifted in place.
 function joinTakes(takes,id,hash){
  let x=ctx.createBuffer(2,takes.reduce((n,t)=>n+t.x.length,0),ctx.sampleRate),m=[],offset=0
- let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],questions:[],cuts:[],joins:[],breaks:[],release:[]}
+ let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],questions:[],asides:[],cuts:[],joins:[],breaks:[],release:[]}
  let meta={...takes[0].m[0][11],trace:tr,render:0,phonemes:''}
  for(let src of takes){
   let t=src.tr,ms=1000*offset/ctx.sampleRate,frame=tr.f?.length||0
@@ -1051,7 +1057,7 @@ function joinTakes(takes,id,hash){
   }
   meta.phonemes+=src.m[0][11].phonemes;meta.render+=src.m[0][11].render
   for(let k of ['base','target','f','preLimit','osc','n','before','raw','ticks','asr0','asr'])if(t[k])(tr[k]??=[]).push(...t[k])
-  for(let [key,n] of [['groups',2],['steps',4],['landings',2],['questions',2],['release',2]])for(let values of t[key]||[])tr[key].push(values.map((v,i)=>i<n?v+frame:v))
+  for(let [key,n] of [['groups',2],['steps',4],['landings',2],['questions',2],['asides',2],['release',2]])for(let values of t[key]||[])tr[key].push(values.map((v,i)=>i<n?v+frame:v))
   tr.oscLimited+=t.oscLimited||0
   tr.eligible+=t.eligible||0
   if(t.cutMs!=null)tr.cuts.push([ms+t.cutMs,ms+1000*src.x.duration])
@@ -1316,6 +1322,7 @@ function renderRecipes(examples){
  label.onclick=()=>{box.hidden=!box.hidden;sync()};sync()
  let tip=node('small','','recipeTip')
  for(let [name,obj] of examples){
+  if(isTR()&&obj.asideGap)continue
   let index=tab,reset=[0,1,2,6,7].includes(index)
   let values=reset?Object.fromEntries(keyset(index).map(k=>[k,initial(k)])):{}
   Object.assign(values,obj)
@@ -1394,6 +1401,10 @@ function report(){
    note=(tab===2?ui("Durak","Pause"):ui("Ünlü","Vowel"))+' · '+label+' · model '+first.from+ui(" → son plan "," → final ")+first.to+' ms'
    focus=first.at
   }else if(rows.length&&tab===2)note+=ui(" Hız ve ünlü ayarları süreyi etkileyebilir."," Speed and vowel settings affect timing.")
+ }
+ if(tab===2&&!isTR()&&!muted.has(2)&&(cfg.asideTone||cfg.asideGap)){
+  const n=loaded.tr.asides?.length||0
+  note+=' · '+n+ui(' ara söz',n===1?' aside':' asides')
  }
  if(tab===4)note=$('voice').value+ui(" ritmi · "," rhythm \u00b7 ")+cfg.weights.filter(Boolean).length+ui(" tını kaynağı"," timbre sources")
  if(tab===5||tab===6)note=settings()[11]===0?ui("Makine payı sıfır. Bu kanal kapalı.","Machine mix is zero. This channel is silent."):cfg.breath===100?ui("Hava kaynağı açık · perde hedefi taşıyıcıya uygulanmaz.","Air source active · pitch target retained"):ui('Makine kanalını %'+settings()[11]+' oranında duyuyorsun.','Machine mix · '+settings()[11]+'%')
@@ -1708,6 +1719,7 @@ function layerBank(i){
   }
   if(i===4)row.value={weights:MeltSpeech.weights(row.value,row.value.voice,speechKey),trShift:row.value.trShift??0,trRhythm:row.value.trRhythm??0,trDecoder:row.value.trDecoder??0,voice:row.value.voice}
   if(i===0){delete row.value.trimTail;row.value.limitPitch??=0;row.value.pitchCeiling??=230;for(let k of keyset(0))if(k.startsWith('question'))row.value[k]??=initial(k)}
+  if(i===2){row.value.asideGap??=0;row.value.asideTone??=0}
   if(i===7)row.value.p91??=0
   if(i===5)row.value=Object.fromEntries(keyset(5).map(k=>[k,row.value[k]??initial(k)]))
  }

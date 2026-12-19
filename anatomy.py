@@ -6,6 +6,7 @@ from scipy.ndimage import gaussian_filter1d
 
 # Parameters also drive the browser's reset positions.
 bounds={
+ 'asideGap':(-100,250,0),'asideTone':(-6,6,0),
  'questionScope':(0,3,0),'questionShape':(0,2,0),'questionLift':(0,9,4),'questionChance':(0,100,100),'questionMs':(75,550,250),
  'limitPitch':(0,1,0),'pitchCeiling':(75,490,230),
  'trShift':(-12,12,0),'trRhythm':(0,100,0),'trDecoder':(0,2,0),
@@ -75,6 +76,7 @@ def timing(sym,d,c,series):
   if ch in '.,;:!?':
    comma=ch in ',;:'
    add=c['listGap' if j in series else 'comma' if comma else 'phrase']
+   if any(j in (a,b) for a,b,_ in c.get('asides',())):add+=c['asideGap']
    if c['paragraph'] and j==len(sym)-2:add+=c['paragraph']
    # Keep punctuation continuous, do not stretch a speech waveform.
    d[j]=max(1,d[j]+round(add/25))
@@ -255,6 +257,18 @@ def contour(sym,off,source,c,stats=None):
     if h>b:parts.append([b,h,v])
    groups=parts
    changes=[s if s[2]!=a else s[:4]+[round(s[4]*(1-wet),2)] for s in changes if s[2]!=a or wet<1]
+ # The insert is independent of the ordinary word pitch range. Do not
+ # shift the surrounding clause or assign a pitch to an unvoiced stop.
+ asides=[]
+ for left,right,label in c.get('asides',()):
+  a,b=int(off[left+1]*2),int(off[right]*2)
+  idx=np.flatnonzero(voiced[a:b])+a
+  if not len(idx):continue
+  if c['asideTone']:
+   out[idx]=np.minimum(490,out[idx]*2**(c['asideTone']/12))
+   target_hz[idx]=out[idx]
+  asides.append([a,b,label])
+ if stats is not None:stats['asides']=asides
  # A question is an explicit final pitch gesture, independent of the
  # normal span, word steps and pause controls. The limiter still runs last.
  gestures=[]

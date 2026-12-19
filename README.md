@@ -25,6 +25,12 @@ Open [MELT](http://127.0.0.1:8765/) in Chrome or Firefox. The first render initi
 
 Open [Read aloud](http://127.0.0.1:8765/?read) to type, paste or open a text file. Use **Ctrl/Command + Enter** to play it once in the selected design. Long lines split into passages. Pause to hold the current position, click a word to seek, or press **■** to stop and rewind. Use **Edit text** to make changes or **Back to script** to leave the temporary reading. The **Apply** action explicitly replaces the browser script. WAV export covers the current rendered passage.
 
+### Read chat shorthand and asides
+
+English prose expands common shorthand before phonemization. For example, `btw`, `ngl`, `tbh` and `tbf` become “by the way”, “not gonna lie”, “to be honest” and “to be fair”. See [chat_en.py](chat_en.py) for the vocabulary and lowercase-only forms. Some informal expansions include profanity. A local pronunciation or spelling takes precedence. Inline code, paths, usernames and URLs are excluded from this expansion. Unknown abbreviations follow the normal English front end.
+
+To try an aside, enable **Pauses → Presets → Asides** and enter `The result is, tbh, surprising.` The preset resets this layer, offsets the two commas by +75 ms each and shifts the inserted phrase by −2 semitones. For a custom design, adjust **Aside gap** and **Aside pitch** directly. Both default to zero. The English parser looks for discourse markers, interjections and inserted clauses between commas within one synthesis passage. Click a detected span to audition it. This heuristic can miss unusual phrasing and cannot infer sarcasm.
+
 ### Shape a question
 
 In **Pitch → Questions**, choose all questions, questions with or without a comma, or off. The comma must be in the same sentence and synthesis passage. Probability is a repeatable draw per eligible question. **New take** changes the seed. Choose **Rise** for a high ending, **Step** for a two-note change, or **Rise and settle** for an internal peak. **Lift** sets the interval in semitones. **Gesture length** sets the maximum time inside the final voiced word. The gesture cannot add a voiced word to silence.
@@ -146,6 +152,7 @@ node test-repeat.cjs
 .venv/bin/python test-service.py
 .venv/bin/python test-release.py
 .venv/bin/python test-questions.py
+.venv/bin/python test-chat.py
 .venv/bin/python test-ceiling.py
 .venv/bin/python test-api.py
 ```
