@@ -1,8 +1,10 @@
-# MELT
+# MELT 30.3
+
+[Reference fitting, alignment, GLaDOS, agent trials and listening controls](REFERENCE.md)
 
 A local voice studio built on Kokoro. Start with a sentence, give it a voice, then decide how it moves through pitch, timing, repetition and resonance. Save a character and let an application speak with that same design.
 
-**Serona Flow** is the default in the studio, CLI and speech API. The old ID `serona` still selects Flow unless you install a custom voice with that ID. Kore sets the rhythm. The decoder blends timbre from Kore (43.72%), Onyx (12.56%) and Emma (43.72%). A stepped pitch curve, longer vowels, a 91% machine mix and occasional tape repeats give the voice its character.
+**Serona Flow** is the default in the studio, CLI and speech API. The old ID `serona` still selects Flow unless you install a custom voice with that ID. Kore sets the rhythm. The decoder blends timbre from Kore (43.72%), Onyx (12.56%) and Emma (43.72%). A stepped pitch curve, longer vowels, a 91% machine mix and occasional tape repeats give the voice its character. **Pitch → Steps and ending** offers **Gentle** (−2 to +3 semitones, the default) and **Fall** (−8 to 0). These shortcuts change only the two endpoints.
 
 [Studio guide](#design-a-voice) · [Agent integration](#connect-an-agent) · [How the synthesis works](DESIGN.md) · [Measurements](DESIGN.md#measurements)
 
@@ -11,8 +13,7 @@ A local voice studio built on Kokoro. Start with a sentence, give it a voice, th
 Tested on Linux with Python 3.12, Node.js 18, CPU and NVIDIA CUDA. Install Git, Node.js, eSpeak NG and a Python 3.12 environment. FFmpeg is used only for MP3. The setup below uses uv. The initial install needs network access for Python packages, spaCy and the Kokoro weights.
 
 ```sh
-git clone https://github.com/atacolak/melt.git
-cd melt
+# Run from the unpacked MELT directory
 uv venv --python 3.12
 uv pip install -r requirements.txt
 .venv/bin/python fetch_model.py
@@ -40,7 +41,7 @@ Open **Articulation → Presets**. Each button replaces only the articulation la
 - **Relay** uses quick, distinct syllables and lower asides. The full Entropy · Relay character uses Lewis rhythm, stepped pitch and occasional tape repeats.
 - **Veil** connects syllables and leans into commas. The full Viera · Veil character uses Nova rhythm and questions that rise and settle.
 
-Use the layer’s **Save as** to create a named preset in this browser. Each save creates a separate button. The character save and API publish actions remain separate.
+Use the layer’s **Save as** to create a named preset in this browser. Each save creates a separate button. These templates stay intact when you save a shared voice.
 
 ### Direct vowel holds
 
@@ -109,7 +110,7 @@ The server keeps up to 16 readings in memory for one hour. Restarting invalidate
 2. Select a character or start a draft. In **Fusion**, pick the rhythm donor and add voices to the timbre mix. The other weights automatically share the remainder.
 3. Drag across the graph to loop a selection. Click the passage number to isolate a single passage. Compare **A** (source or saved reference) and **B** (design). Use **New take** for another interpretation. The spectrogram and WAV export use the processed audio.
 4. Tune individual layers. Their switches bypass processing while retaining settings. The mixer also exposes output timing and the lead and echo buses. Shift-click a word to try a respelling in context before saving it.
-5. **Save** stores a browser character. **Save as** makes a copy. The pencil renames the selected character. Use **API → JSON** to carry a character between browsers. The exported file excludes the local dictionary.
+5. **Save** or **Ctrl+S** updates the selected character. Under **Shared voices · CLI & API**, the next agent or CLI request uses the saved settings. **Save as** creates an independent browser copy. The pencil renames browser copies. Use **API → JSON** to carry a character between browsers. The exported file excludes the local dictionary.
 6. **API → Use for API** publishes a snapshot of design B to this machine. The speech endpoint keeps using it while you experiment. Choose a new ID to keep two versions. The interface language switches live and is independent of speech.
 
 **Ctrl+Z** undoes a design edit. **Ctrl+Y** or **Ctrl+Shift+Z** redoes it. Each character has separate history in the open tab. Dragging a slider counts as one edit. Text fields keep browser undo. Saved characters retain unsaved controls as drafts in this browser. **Revert** returns to the saved settings. **Save as** moves the edited sound to a new name and leaves the previous character intact.
@@ -127,7 +128,7 @@ A harness can invoke the CLI, send an HTTP request or use the [Python client](ex
 python3 examples/speak.py "I can hear you." --voice serona-flow > reply.wav
 ```
 
-`--voices` (also `--characters` or `--list-voices`) lists installed API snapshots. Browser characters appear here once published. Select an entry under **API voices** in the studio or open `/?voice=serona-flow` to try its controls without replacing the current script or dictionary. Use **Save as** to create a browser character. Open **API** to update a published snapshot explicitly.
+`--voices` (also `--characters` or `--list-voices`) lists installed API snapshots. Browser characters appear here once published. Select a shared voice or open `/?voice=serona-flow`. **Save** updates its sound under the existing ID, preserving the voice’s pronunciation and script options. **Save as** keeps a private browser copy. Use **API** to include new script options or assign another ID. If another tab saved first, save your work under a separate name before reloading.
 
 Use `-o` for a file. It writes to a temporary file and replaces the destination on success. With shell redirection, the shell truncates a destination before the command starts. Ctrl+C cancels the local wait. A request already on the GPU may finish in the background.
 
@@ -190,7 +191,7 @@ A preview leaves the dictionary alone. Saved spellings are shared by the editor 
 - The server binds to loopback. It trusts local clients and has no authentication. Keep it private. On a different machine use an SSH tunnel, or run the standard-library HTTP server on the client with a remote inference worker.
 - `MELT_PORT` defaults to 8765. `MELT_DATA_DIR` defaults to `~/.local/share/melt`. `MELT_MODEL_DIR` defaults to `~/.local/share/melt-kokoro/en`. `MELT_LEXICON` can override the pronunciation file.
 - `MELT_WORKER` optionally specifies a fixed command such as `ssh -T gpu-host /opt/melt/.venv/bin/python /opt/melt/worker.py`. Use matching code on both hosts. Keep stdout free for the binary protocol.
-- The release targets English Kokoro-82M. A backend needs compatible phoneme, duration, pitch, style and decoder internals for full control. A model that returns only audio cannot expose all these layers.
+- The base engine is English Kokoro-82M. The optional [GLaDOS adapter](REFERENCE.md) has a smaller control set. A backend needs compatible phoneme, duration, pitch, style and decoder internals for full control. A model that returns only audio cannot expose all these layers.
 - Model and voice sources are in [hexgrad/Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M). Review upstream terms for any distribution. This repo carries no grant of rights for external texts or weights.
 
 ## Verify
@@ -204,8 +205,9 @@ node test-repeat.cjs
 .venv/bin/python test-articulation.py
 .venv/bin/python test-ceiling.py
 .venv/bin/python test-api.py
+.venv/bin/python test-303.py
 ```
 
-The final two checks use installed model weights. The API test runs with temporary data and checks redirects, reading expiry, snapshot conflicts, atomic file output, WAV decoding and multi-phrase PCM delivery.
+The API and pitch ceiling checks use installed model weights. The API test runs with temporary data and checks redirects, reading expiry, snapshot conflicts, atomic file output, WAV decoding and multi-phrase PCM delivery.
 
 Optional UI checks use a fresh Firefox context. With the studio running and Playwright Firefox installed, run `python test-studio.py`. Set `MELT_STUDIO_URL` for another local port.

@@ -116,15 +116,20 @@ def resolve_profile(raw):
  except (subprocess.SubprocessError,TypeError,KeyError) as exc:
   raise ValueError('Invalid character snapshot') from exc
 
-def run(req):
+def run(req,*,capture=None):
  global nisan
  lang=req.get('language','en')
  if lang=='tr' and turkish is None:raise ValueError('This installation supports English synthesis only.')
  engine=req.get('engine','kikiri' if lang=='tr' else 'kokoro')
- if lang not in ('en','tr') or engine not in ('kokoro','kikiri','kikiri-nisan') or (lang=='en' and engine!='kokoro'):raise ValueError('Invalid language or engine')
+ if lang not in ('en','tr') or engine not in (('kokoro','glados') if lang=='en' else ('kokoro','kikiri','kikiri-nisan')):raise ValueError('Invalid language or engine')
  if '_profile' in req:
   plan=resolve_profile(json.dumps(req['_profile'],sort_keys=True).encode())
-  if req.get('_validate'):return b'{}'
+  if req.get('_validate'):
+   anatomy.config(plan['design'])
+   if engine=='glados':
+    import glados_voice
+    glados_voice.load()
+   return b'{}'
   req=dict(req,design=plan['design'],_speech=plan['settings'],opts=[0,0,0,plan['voiceIndex'],0,-1,0,0])
  if '_suggest' in req:return json.dumps(suggest(req['_suggest'],lang)).encode()
  t0=time.perf_counter()
@@ -164,8 +169,8 @@ def run(req):
  if len(ps)>490:raise ValueError('490 fonem işaretini aşıyor. Daha kısa bir bölüm seç.')
  started=time.perf_counter()
  core=engine.split('-')[0]
- model=load_model(core)
- if any(c not in model.vocab for c in ps):raise ValueError('Desteklenmeyen fonem · '+''.join(sorted(set(ps)-set(model.vocab))))
+ model=None if core=="glados" else load_model(core)
+ if model is not None and any(c not in model.vocab for c in ps):raise ValueError('Desteklenmeyen fonem · '+''.join(sorted(set(ps)-set(model.vocab))))
  bank=packs
  if lang=='tr':
   if nisan is None:
@@ -185,7 +190,12 @@ def run(req):
  torch.manual_seed(seed)
  t1=time.perf_counter()
  trace=None;controls=None
- if req.get('design'):
+ if engine=='glados':
+  import glados_voice
+  controls=anatomy.config(req.get('design',{}))
+  controls.update(mode=0,limitPitch=0,tailRatio=0)
+  x,duration,freq,trace=glados_voice.render(words,controls)
+ elif req.get('design'):
   controls=anatomy.config(req['design'])
   if lang=='tr' and len(controls.get('weights',[]))==len(packs):
    controls['weights']=[*controls['weights'],0]
@@ -207,6 +217,8 @@ def run(req):
  else:
   o=model(ps,ref,return_output=True)
   x,duration,freq=o.audio.numpy(),o.pred_dur.numpy(),f
+ if capture is not None:
+  capture.update(ps=ps,ticks=duration.tolist(),style=ref[:,128:].cpu().tolist())
  t2=time.perf_counter()
  key='onyx00' if voice in (1,3,5,8,10,13) else 'take'
  arr,aligned=render_audio(x,duration,freq,ps,sum(words,[]),key,controls,trace)
@@ -241,7 +253,8 @@ def run(req):
   t5=time.perf_counter()
   ts=[t0,started,t1,t2,t3,t4,t5]
   stats={k:round((b-a)*1000,2) for k,a,b in zip(['text','load','kokoro','machine','align','effects'],ts,ts[1:])}
-  stats.update(language=lang,engine=engine,device=str(model.device),frames=len(result)//2)
+  if engine=='glados':stats['vits']=stats.pop('kokoro')
+  stats.update(language=lang,engine=engine,device=str(model.device) if model is not None else "cpu",frames=len(result)//2)
   return json.dumps(stats).encode()+b'\n'+result
  b=io.BytesIO();sf.write(b,arr,24000,format='FLAC')
  meta=json.dumps(events).encode()

@@ -272,6 +272,42 @@ def vowel_tail(arr,phone,mask,pitch,phi,X,E,c,trace):
  arr[start:edge+ms*24]+=np.clip(carrier*gain*release*blend,-.98,.98)[:,None]
  trace['vowelTail']=[round(edge/24,2),width,ms,round(hz,1)]
 
+def acoustic_channel(arr,a):
+ # Preserve the sample clock and use the same transfer for both mixer inputs.
+ hz=np.arange(481)*25.
+ db=np.interp(np.log2(np.maximum(hz,1)/100),np.arange(7),a['eq'])
+ db+=np.interp(np.log2(np.maximum(hz,1)/50)*3,np.arange(25),a['response'])
+ gain=np.power(10,np.clip(db,-52,18)/20).astype(np.float32)[:,None]
+ ir=np.zeros(max(a['decayMs'],a['slapMs'],a['reflectionMs'])*24+1,np.float32)
+ if a['space']:
+  t=np.arange(len(ir))/24
+  noise=np.random.default_rng(931).standard_normal(len(ir))*np.exp(-6.908*t/a['decayMs'])*(t>13)
+  ir[:]=noise*(a['space']*.01/np.linalg.norm(noise))
+ ir[0]=1
+ ir[a['reflectionMs']*24]+=a['early']*.01
+ ir[a['slapMs']*24]+=a['slap']*.01
+ out=np.empty_like(arr)
+ for i,x in enumerate(arr.T):
+  z=analysis(x)
+  if a['formant']!=100:
+   env=sm(np.log(np.maximum(abs(z),1e-6)),5,axis=0)
+   idx=np.minimum(np.arange(len(z))*100/a['formant'],len(z)-1)
+   j=idx.astype(int);frac=(idx-j).astype(np.float32)[:,None]
+   shift=env[j]*(1-frac)+env[np.minimum(j+1,len(z)-1)]*frac
+   z*=np.exp(np.clip(shift-env,-1.3,1.3))
+  y=inverse(z*gain)[:len(x)]
+  if a['dynamics']:
+   # Soft envelope on 5 ms frames. Preserve release samples and word timing.
+   rms=np.sqrt(np.mean(np.pad(y,(0,(-len(y))%120)).reshape(-1,120)**2,axis=1))
+   env=sm(rms,2.5)
+   rel=np.clip(env/max(1e-6,np.percentile(env,85)),.01,1.5)
+   y*=np.interp(np.arange(len(y)),np.arange(len(env))*120+60,rel**(a['dynamics']/100))
+  if a['space'] or a['early'] or a['slap']:
+   y=ss.fftconvolve(y,ir)[:len(x)]
+   end=min(480,len(y));y[-end:]*=np.linspace(1,0,end)
+  out[:,i]=y*min(16.,np.sqrt((x*x).mean()/max(1e-12,(y*y).mean())),.975/max(1e-6,abs(y).max()))
+ return out
+
 def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  x=x.astype(float,copy=False)
  assert len(d)==len(ps)+2
@@ -387,7 +423,9 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
 
  # Voicing ends before speech does. Keep the decoder's full token clock,
  # including consonants and releases after the final voiced frame.
- b=np.maximum(0,(np.cumsum(d)-3)*25);out=[];i=0
+ # Kokoro trims three leading ticks. Native VITS retains its onset.
+ trim=0 if trace and trace.get('native') else 3
+ b=np.maximum(0,(np.cumsum(d)-trim)*25);out=[];i=0
  for word,ph in words:
   i=ps.index(ph,i);start=i;phones=[];label=''
   for token in ph:
@@ -398,4 +436,8 @@ def render_audio(x,d,f,ps,words,key,c=None,trace=None):
   else:out.append([word,phones])
  if c and c.get('tailRatio') and trace and trace.get('deess') and out and out[-1][1]:
   vowel_tail(arr,out[-1][1][-1],mask,pitch,phi,X,E,c,trace)
+ if c and c.get("acoustics"):arr=acoustic_channel(arr,c["acoustics"])
+ if c and c.get('levelEnd'):
+  arr*=np.power(10,np.linspace(0,c['levelEnd']/20,len(arr)))[:,None]
+  arr*=min(1,.979/max(1e-8,np.max(abs(arr))))
  return arr,out

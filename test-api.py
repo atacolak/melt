@@ -92,7 +92,17 @@ def run():
             voices = json.loads(call('/v1/voices')[0])['voices']
             assert {v['id'] for v in voices}=={'serona-flow','entropy-relay','viera-veil','studio-check'}
             assert json.loads(subprocess.check_output(cli+['--voices','--json']))['voices']==voices
-            assert 'lex' not in json.loads(call('/library.json')[0])['published']['studio-check']
+            library = json.loads(call('/library.json')[0])
+            assert 'lex' not in library['published']['studio-check']
+            assert library['voiceRevisions']['studio-check'] == rev
+            controls = dict(library['published']['studio-check'], seed=voice['seed'] + 1)
+            req = dict(id='studio-check', revision=rev, profile=controls, controlsOnly=True)
+            updated = json.loads(call('/v1/voices', req, origin=True)[0])
+            assert updated['revision'] != rev
+            assert server.read_voice('studio-check')['lex'] == {'demo':'private'}
+            assert server.read_voice('studio-check')['seed'] == controls['seed']
+            call('/v1/voices', req, origin=True, expected=409)
+            call('/v1/voices', dict(install, revision=updated['revision']), origin=True)
             body = dict(voice='studio-check',model='melt',input='Signal received. All systems are online.',response_format='wav')
             call('/v1/audio/speech',dict(body,voice='missing'),expected=422)
             call('/v1/audio/speech',dict(body,stream=True),expected=422)

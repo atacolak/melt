@@ -41,13 +41,18 @@ let zoomHold=0,flow='repeat',speed=1,zoom=1,left=0,follow=true,page=0,events=[],
 let cfg={...base},mix=baseMix.slice(),seed=4,restricted=0,phones=[],tab=0,mode='b',part=0,passages=[],current='',two=false,loop=true,selection=null,drag=null
 let ctx,work,init,loaded,pos=0,playing=false,job=0,timer,rendering=false,pending=null,highlight=-1,external=null
 const cache=new Map(),canvas=$('graph'),g=canvas.getContext('2d')
-function get(k){return codec.test(k)?mix[+k.slice(1)]:cfg[k]}
-function initial(k){return codec.test(k)?baseMix[+k.slice(1)]:base[k]}
+const fittedDefaults={rhythmAmount:100,levelEnd:0,pitchEnd:0,identityEnd:100,identity:100,wordTime:100,'fx.dynamics':0,'fx.formant':100,'fx.space':0,'fx.decayMs':700,'fx.early':0,'fx.reflectionMs':80,'fx.slap':0,'fx.slapMs':170}
+function get(k){return k.startsWith('fx.')?cfg.acoustics[k.slice(3)]:codec.test(k)?mix[+k.slice(1)]:cfg[k]??fittedDefaults[k]}
+function initial(k){if(k in fittedDefaults)return fittedDefaults[k];return codec.test(k)?baseMix[+k.slice(1)]:base[k]}
 function set(k,v){
+ if(k.startsWith('fx.')){cfg.acoustics={...cfg.acoustics,[k.slice(3)]:v};return}
  if(codec.test(k)){let j=+k.slice(1);mix[j]=v;if(mix[70]&&j>=10&&j<=22)mix[j+47]=v}
  else cfg[k]=v
 }
 function neutral(i){
+ for(const k of extraKeys(i))delete cfg[k]
+ if(i===4){delete cfg.identity;delete cfg.voicePrint}
+ if(i===8)delete cfg.acoustics
  if(i===3)for(const k of MeltLayers.legacyTiming)delete cfg[k]
  if(i===7)cfg.mode=0
  for(let k of keyset(i))if(k!=='where')set(k,initial(k))
@@ -81,20 +86,22 @@ $('steps').onclick=()=>{
 // from the visible settings, never an overwrite of the source profile.
 let speechKey='en',voices=MeltLayers.voices,english=[],otherDraft=null,draftName='',pitchBefore04=null
 const speechOptions=()=>MeltSpeech.fields(speechKey)
-const isTR=()=>speechKey!=='en'
+const isTR=()=>speechKey.startsWith('tr')
 function displayModel(key){
  if(key!==speechKey){closeDemo();stopVowels()}
  const before=speechKey,prev=$('voice').value
  speechKey=key;voices=MeltSpeech.voicesFor(key)
+ if(key==='glados'&&!$('speechModel').querySelector('[value=glados]'))$('speechModel').add(new Option('EN · GLaDOS VITS','glados'))
+ $('speechModel').disabled=$('speechModel').options.length===1
  $('speechModel').value=key
  $('voice').replaceChildren(...voices.map(v=>new Option(v,v)))
  if(voices.includes(prev))$('voice').value=prev
  $('editText').hidden=false;$('offer').hidden=isTR()||!offer;$('fresh').hidden=true
  $('pieces').setAttribute('aria-label',isTR()?ui('Türkçe pasajlar','Turkish passages'):ui('Meltdown pasajı','Meltdown passage'))
- if(reading&&passages.length&&((before==='en')!==(key==='en'))){
+ if(reading&&passages.length&&(before.startsWith('tr')!==key.startsWith('tr'))){
   reading.options={lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'}
  }
- if(!passages.length||((before==='en')!==(key==='en'))){
+ if(!passages.length||(before.startsWith('tr')!==key.startsWith('tr'))){
   pause();discardNext();selection=drag=null;loaded=null;pos=left=0;zoom=1;follow=true;events=[];waitEnd=false
   passages=readScript()
   priorParts.clear();part=0
@@ -121,16 +128,23 @@ function showDraft(s){
 $('speechModel').onchange=()=>{
  let target=$('speechModel').value
  if(target===speechKey)return
- if(target!=='en'&&isTR()){
+ if(target==='glados'&&!isTR()){
+  const id=Object.keys(installed()).find(k=>installed()[k].engine==='glados')
+  if(id){otherDraft=captureDraft();showDraft(installedDraft(id));return}
+ }
+ if(speechKey==='glados'&&target==='en'&&otherDraft&&MeltSpeech.mode(otherDraft)==='en'){
+  const back=otherDraft;otherDraft=null;showDraft(back);return
+ }
+ if(target.startsWith('tr')===isTR()){
   displayModel(target);list();modify(true);return
  }
  const prior=captureDraft()
  let incoming=otherDraft
- if(!incoming||(MeltSpeech.mode(incoming)==='en')!==(target==='en')){
+ if(!incoming||MeltSpeech.mode(incoming).startsWith('tr')!==target.startsWith('tr')){
   const name=(current||draftName).replace(/ · (EN|TR)$/,'')
-  incoming={...snapshot(),current:'',draftName:name?name+(target==='en'?' · EN':' · TR'):'',part:0}
-  incoming.synthesis={...incoming.synthesis,trDecoder:0,trRhythm:0,trShift:target==='en'?0:9}
-  if(target==='en'&&incoming.voice==='Nisan')incoming.voice='Kore'
+  incoming={...snapshot(),current:'',draftName:name?name+(!target.startsWith('tr')?' · EN':' · TR'):'',part:0}
+  incoming.synthesis={...incoming.synthesis,trDecoder:0,trRhythm:0,trShift:!target.startsWith('tr')?0:9}
+  if(!target.startsWith('tr')&&incoming.voice==='Nisan')incoming.voice='Kore'
  }
  otherDraft=prior
  tab=4;page=0
@@ -213,10 +227,10 @@ function list(){
   profilePicker.add(option(title,n,pendingProfile('profile',n,db[n]).two))
  }
  const api=document.createElement('optgroup')
- api.label=ui('API sesleri','API voices')
+ api.label=ui('Paylaşılan sesler · CLI ve API','Shared voices · CLI & API')
  for(const [id,p] of Object.entries(installed())){
   if(p.language==='tr'&&!MeltSpeech.library.tr.length)continue
-  const o=option(p.name+' · API',id,pendingProfile('api',id,p).two)
+  const o=option(p.name,id,pendingProfile('api',id,p).two)
   o.dataset.voice=id;api.append(o)
   if(id===publishedId)o.selected=true
   o.title=id
@@ -314,6 +328,10 @@ $('signal').onclick=()=>{
  $('signalDialog').showModal()
 }
 function summary(){
+ for(const b of document.querySelectorAll('[data-step-range]')){
+  const lo=+b.dataset.stepRange
+  b.setAttribute('aria-pressed',cfg.jump===lo&&cfg.jumpMax===(lo===-8?0:3))
+ }
  showNav();syncLayer();trSummary()
  $('legacy').hidden=!cfg.mode
  let weights=cfg.weights,label=mixLabel(weights)
@@ -327,6 +345,7 @@ function summary(){
   '',mix[86]?ui("Kapalı","Off"):mix[87]+'–'+mix[35]+ui(" tur · "," loops \u00b7 ")+(mix[4]+'').replace('.',',')+ui(" sn"," s"),
   '%'+mix[18]+ui(" oda · %"," rev \u00b7 %")+mix[19]+ui(" eko"," echo")
  ]
+ if(speechKey==='glados'){stats[4]='VITS';stats[3]=cfg.rate+'%';stats[0]=stats[1]=ui('Model yönetiyor','Model controlled')}
  for(const b of $('order').querySelectorAll('[data-tab]')){
   let i=+b.dataset.tab,el=b.querySelector('small')
   el.textContent=muted.has(i)?ui("Kapalı","Off"):en?stats[i].replace(/%([0-9.]+)/g,'$1%').replace(',','.'):stats[i]
@@ -339,16 +358,18 @@ function summary(){
  $('clear').hidden=!savedDesign();$('reset').disabled=$('clear').hidden||!two
 
  $('clear').title=groups[tab][0]+ui(" ayarlarını "," settings from ")+(current||draftName)+ui(" kaydından getir"," profile")
- $('copy').hidden=!current
+ $('copy').hidden=!current&&!publishedId
  $('editor').classList.toggle('preview',mode!=='b')
  $('monitor').classList.toggle('bypassed',muted.has(tab)||mode==='a')
  $('domain').title=ui("Sürgüler her zaman B tasarımını düzenler","Sliders always edit B.")
  $('loop').hidden=!selection;$('flow').value=flow;$('speed').value=String(speed)
- $('save').textContent=publishedId?ui('Farklı kaydet','Save as'):current&&!two?ui("Kaydedildi","Saved"):ui("Kaydet","Save")+(two?' •':'')
- $('save').disabled=!!current&&!two
- $('save').title=current?'“'+current+ui("” üzerine kaydet · Ctrl+S","” · overwrite · Ctrl+S"):ui("Yeni profil kaydet · Ctrl+S","Save new profile · Ctrl+S")
+ const busy=publishedId&&savingVoices.has(publishedId)
+ $('save').textContent=busy?ui('Kaydediliyor…','Saving…'):(current||publishedId)&&!two?ui("Kaydedildi","Saved"):ui("Kaydet","Save")+(two?' •':'')
+ $('save').disabled=!!busy||!!(current||publishedId)&&!two
+ $('save').title=publishedId?publishedId+ui(' · Stüdyo, CLI ve ajanlar için kaydet · Ctrl+S',' · Save for Studio, CLI and agents · Ctrl+S'):current?'“'+current+ui("” üzerine kaydet · Ctrl+S","” · overwrite · Ctrl+S"):ui("Yeni profil kaydet · Ctrl+S","Save new profile · Ctrl+S")
  $('blendInfo').textContent=label
- $('blendSummary').hidden=tab!==4
+ $('blendSummary').hidden=tab!==4||speechKey==='glados'
+ $('voice').disabled=speechKey==='glados'
  $('mixStrip').replaceChildren(...weights.map((p,i)=>{
   let b=node('i','');b.style.cssText='width:'+p/100+'%;background:'+swatches[i]
   return b
@@ -496,6 +517,17 @@ function divide(ids,reference,total){
  return result
 }
 function compose(){
+ if(cfg.rhythmPrint&&!isTR())$('fields').append(makeField(['rhythmAmount',ui('Öğrenilen ritim','Learned rhythm'),0,100,100,'%',ui('0 ritim kaynağını, 100 öğrenilen 128 değeri kullanır.','0 uses the rhythm donor. 100 uses the fitted predictor vector.')]))
+ if(cfg.voicePrint&&!isTR()){
+  const line=node('div','','row')
+  line.append(button(cfg.identityEnd==null?ui('Tını geçişi ekle','Add timbre fade'):ui('Tını geçişini kaldır','Remove timbre fade'),()=>{
+   if(cfg.identityEnd==null)cfg.identityEnd=cfg.identity??100;else delete cfg.identityEnd;modify(true)
+  }))
+  $('fields').append(line)
+  if(cfg.identityEnd!=null)$('fields').append(makeField(['identityEnd',ui('Bitiş tınısı','Ending timbre'),0,130,100,'%',ui('Pasaj boyunca iki sentez arasında geçer. İkinci üretim ek süre alır.','Crossfade two renders across each take. Costs one extra decoder pass.')]))
+  $('fields').append(makeField(['identity',ui('Öğrenilen tını','Learned timbre'),0,130,100,'%',ui('0 karışımı, 100 kayıttan öğrenilen tınıyı kullanır. Ritim kaynağı bağımsızdır.','0 uses the mix. 100 uses the fitted recording style. Rhythm stays independent.')]))
+  $('fields').append(node('small',ui('100% · yalnızca öğrenilen tını. Üzeri, karışımdan uzaklaşır.','100% uses the learned voice alone. Above 100% extrapolates away from the mix.'),'mixhint'))
+ }
  let box=$('fields'),ids=cfg.weights.flatMap((v,i)=>v?[i]:[])
  let slot=node('div','','mixhead'),add=node('select','')
  add.id='addVoice';add.setAttribute('aria-label',ui("Tınıya ses ekle","Add a timbre source"))
@@ -710,18 +742,36 @@ function arrangeFields(){
    let r=rows.get(k==='stepSeed'?'fstepSeed':k)
    if(r)bank.append(r)
   }
+  if(tab===0&&keys.includes('jump')&&rows.has('jump')){
+   const line=node('div','','seedrow')
+   line.append(node('span',ui('Adım aralığı','Step range')))
+   for(const [name,lo,hi] of [[ui('İniş','Fall'),-8,0],[ui('Hafif','Gentle'),-2,3]]){
+    const b=button(name+(lo===-8?'  −8…0':'  −2…+3'),()=>{
+     cfg.jump=lo;cfg.jumpMax=hi;modify(true)
+    })
+    b.dataset.stepRange=lo
+    line.append(b)
+   }
+   rows.get('jump').after(line)
+  }
   if(bank.children.length>1)pair.append(bank)
  }
  area.prepend(pair)
  if(tab===3){
   const timing=node('div','','banks questions')
-  for(const [title,...keys] of [[ui('Zamanlama','Timing'),'rate','commaTime','sentenceTime'],[ui('Diziler ve paragraflar','Lists and paragraphs'),'numberTime','paragraphTime']]){
+  for(const [title,...keys] of [[ui('Zamanlama','Timing'),'rate','wordTime','commaTime','sentenceTime'],[ui('Diziler ve paragraflar','Lists and paragraphs'),'numberTime','paragraphTime']]){
    const side=node('div','','bank')
    side.append(node('h3',title))
-   for(const key of keys)side.append(rows.get(key))
+   for(const key of keys)if(rows.has(key))side.append(rows.get(key))
    timing.append(side)
   }
   area.append(timing,node('small',ui('Beklemeler model süresinin yüzdesi. 100–100 değişmez. 25 ms adımlarına yuvarlanır.','Breaks scale model time. 100–100 keeps it. Durations round to 25 ms steps.')))
+  if(cfg.phoneClock&&Object.keys(cfg.phoneClock).length){
+   const line=node('div','','row gestureRule')
+   line.append(node('small',ui('Kayıtla eşleşen pasajlarda hizalama hız ve süre ayarlarını geçersiz kılar.','For matching passages the reference overrides speed and timing.')),
+    button(ui('Hizalamayı kaldır','Remove alignment'),()=>{delete cfg.phoneClock;modify(true)}))
+   area.append(line)
+  }
   if(MeltLayers.legacyTiming.some(k=>cfg[k])){
    const line=node('div','','row gestureRule')
    line.append(node('small',ui('Bu kayıtta eski sabit süre ayarları var.','This profile includes previous fixed timing adjustments.')),
@@ -799,7 +849,15 @@ function panel(){
  }
  $('fields').replaceChildren()
  $('fields').dataset.tab=tab
- renderTurkish();if(tab===4)compose()
+ renderTurkish()
+ if(speechKey==='glados'&&[0,1,3,4].includes(tab)){
+  $('choices').replaceChildren()
+  $('explain').textContent=ui('VITS kendi ritmini, perdesini ve tınısını üretir. Hız için Söyleyiş, efektler için Çıkış bölümünü kullan.','VITS generates its own pitch, rhythm and timbre. Set speed in Articulation and effects in Output.')
+  if(tab===3)$('fields').append(makeField(rows.find(x=>x[0]==='rate')))
+  else $('fields').append(node('p',ui('Bu bölüm Kokoro sesleri içindir.','These controls apply to Kokoro voices.')))
+  summary();context();report();return
+ }
+ if(tab===4)compose()
  if(tab===7){controls=[];loopFields()}
  if(tab===5){controls=[];oscillatorEditor()}
  for(let [key,title,min,max,d,unit,help,step] of controls){
@@ -814,7 +872,52 @@ function panel(){
  }
 
 
- arrangeFields();summary();context();report()
+ if(tab===3)$('fields').append(makeField(['wordTime',ui('Sözcük arası','Word spacing'),50,800,100,'%',ui('Noktalama olmayan sözcük aralıklarını modelin tahminine göre çarpar.','Scales model separator durations between unpunctuated words.')]))
+ arrangeFields()
+ if(tab===0){
+  $('fields').append(makeField(['pitchEnd',ui('Pasaj sonunda perde farkı','Pitch ramp end'),-12,12,0,' st',ui('Sıfırdan başlar, sınıra gelmeden önce uygulanır.','Ramps from zero before pitch limiting.')]))
+  if(cfg.span>=100)$('fields').append(node('small',cfg.span===100?ui('Doğal tonlama %100 iken merkez temel eğriyi değiştirmez.','At 100% inflection the centre has no effect on the raw contour.'):ui('Doğal tonlama %100 üstünde. Merkez yükselince hedef alçalabilir.','Above 100% inflection, raising the centre can lower the target.')))
+ }
+ if(tab===8){
+  $('fields').append(makeField(['levelEnd',ui('Pasaj sonu seviye farkı','Level ramp end'),-24,6,0,' dB',ui('Pasaj boyunca iki kanala uygulanır.','Applied to both channels over each take.')]))
+  if(!cfg.acoustics)$('fields').append(button(ui('Kayıt akustiği ekle','Add recording acoustics'),()=>{
+   cfg.acoustics={dynamics:0,formant:100,early:0,reflectionMs:80,slap:0,slapMs:170,space:0,decayMs:700,eq:Array(7).fill(0),response:Array(25).fill(0)};modify(true)
+  }))
+ }
+ if(tab===8&&cfg.acoustics){
+  const details=node('details','')
+  details.append(node('summary',ui('Kayıt akustiği','Recording acoustics')))
+  const grid=node('div','','banks')
+  for(const rows of [
+   [['formant',ui('Formantlar','Formants'),85,115,'%'],['dynamics',ui('Dinamik aralık','Dynamics'),-40,70,'%'],['early',ui('İlk yansıma','First reflection'),0,60,'%'],['reflectionMs',ui('Gecikme','Delay'),18,400,'ms']],
+   [['space',ui('Yankı','Reverb'),0,145,'%'],['decayMs',ui('Sönüm','Decay'),110,2600,'ms'],['slap',ui('Tekrar','Repeat'),0,55,'%'],['slapMs',ui('Tekrar süresi','Repeat delay'),45,550,'ms']]
+  ]){
+   const bank=node('div','','bank')
+   for(const [k,label,lo,hi,u] of rows)bank.append(makeField(['fx.'+k,label,lo,hi,initial('fx.'+k),u,label]))
+   grid.append(bank)
+  }
+  details.append(grid)
+  for(const [key,size,low,high,label] of [['eq',7,-12,12,ui('Ekolayzır','Equalizer')],['response',25,-45,12,ui('Referans eğrisi','Reference curve')]]){
+   const box=node('details'),body=node('div','','curve303')
+   box.append(node('summary',label+' · dB'))
+   for(let j=0;j<size;j++){
+    const hz=Math.round(key==='eq'?100*2**j:50*2**(j/3))
+    const row=node('label',hz+' Hz'),control=node('input')
+    Object.assign(control,{type:'number',min:low,max:high,step:key==='eq'?1:.1,value:cfg.acoustics[key]?.[j]??0})
+    control.setAttribute('aria-label',label+' '+hz+' Hz')
+    control.onchange=()=>{
+     if(!control.value||!control.checkValidity()){control.value=cfg.acoustics[key]?.[j]??0;return}
+     let a=[...(cfg.acoustics[key]||Array(size).fill(0))];a[j]=+control.value
+     cfg.acoustics={...cfg.acoustics,[key]:a};modify(false)
+    }
+    row.append(control);body.append(row)
+   }
+   box.append(body,button(ui('Düzleştir','Flatten'),()=>{cfg.acoustics={...cfg.acoustics,[key]:Array(size).fill(0)};modify(true)}));details.append(box)
+  }
+  details.append(button(ui('Kayıt akustiğini kaldır','Remove recording acoustics'),()=>{delete cfg.acoustics;modify(true)}))
+  $('fields').append(details)
+ }
+ summary();context();report()
 }
 function makeField([key,title,min,max,d,unit,help,step],mini=false){
   if(key==='detail'){let el=precisionField();el.dataset.key=key;return addHint(el,help,mini)}
@@ -1012,6 +1115,7 @@ function snapshot(){return {...speechOptions(),voice:$('voice').value,values:mix
 const draftKey=(kind,id)=>'melt.work.'+kind+'.'+id
 const draftStore=kind=>kind==='profile'?localStorage:sessionStorage
 let publishedId=''
+const savingVoices=new Set()
 const installed=()=>MeltSpeech.library?.published||{}
 function savedDesign(){
  if(current)return JSON.parse(localStorage.land8||'{}')[current]
@@ -1022,7 +1126,17 @@ function pendingProfile(kind,id,original){
  const key=draftKey(kind,id)
  try{
   const cached=JSON.parse(draftStore(kind).getItem(key)??sessionStorage.getItem(key))
-  if(cached&&same(cached.original,original))return {...original,...cached.controls}
+  if(!cached)return original
+  if(same(cached.original,original))return {...original,...cached.controls}
+  // A 30.0 draft can predate Flow's new step range. Keep unrelated edits.
+  if(kind==='api'&&id==='serona-flow'&&cached.original?.synthesis?.jump===-8&&cached.original.synthesis.jumpMax===0){
+   const prior=cached.original
+   if(same({...prior,synthesis:{...prior.synthesis,jump:-2,jumpMax:3}},original)){
+    const c=cached.controls
+    if(c.synthesis.jump===-8&&c.synthesis.jumpMax===0)c.synthesis={...c.synthesis,jump:-2,jumpMax:3}
+    return {...original,...c}
+   }
+  }
  }catch{}
  return original
 }
@@ -1976,14 +2090,15 @@ function layerBank(i){
  for(let row of rows){
   if(i===4&&!row.value.weights){
    let voice=$('voice').value
-   row.value={weights:MeltLayers.weightsOf(row.value,voice),voice}
+   row.value={...row.value,weights:MeltLayers.weightsOf(row.value,voice),voice}
   }
-  if(i===4)row.value={weights:MeltSpeech.weights(row.value,row.value.voice,speechKey),trShift:row.value.trShift??0,trRhythm:row.value.trRhythm??0,trDecoder:row.value.trDecoder??0,voice:row.value.voice}
+  if(i===4)row.value={...row.value,weights:MeltSpeech.weights(row.value,row.value.voice,speechKey),trShift:row.value.trShift??0,trRhythm:row.value.trRhythm??0,trDecoder:row.value.trDecoder??0,voice:row.value.voice}
   if(i===0){delete row.value.trimTail;row.value.limitPitch??=0;row.value.pitchCeiling??=230;for(let k of keyset(0))if(k.startsWith('question'))row.value[k]??=initial(k)}
   if(i===3)for(const k of MeltLayers.articulationRanges){row.value[k]??=0;row.value[k+'Max']??=row.value[k]}
   if(i===3||i===0){
    const prior=row.value
    row.value=Object.fromEntries(keyset(i).map(k=>[k,prior[k]??initial(k)]))
+   for(const k of extraKeys(i))if(prior[k]!=null)row.value[k]=prior[k]
    if(i===3)for(const k of MeltLayers.legacyTiming)if(prior[k])row.value[k]=prior[k]
   }
   if(i===7)row.value.p91??=0
@@ -1993,15 +2108,25 @@ function layerBank(i){
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 let chosen={},namingLayer=null
+function extraKeys(i){return ({0:['pitchEnd'],3:['wordTime','phoneClock'],4:['rhythmPrint','rhythmAmount','identityEnd'],8:['levelEnd']})[i]||[]}
 function layerValues(i,s){
  let src=s?unpack(s):{cfg,mix}
  let v=Object.fromEntries(keyset(i).map(k=>[k,codec.test(k)?src.mix[+k.slice(1)]:src.cfg[k]]))
+ for(const k of extraKeys(i))if(src.cfg[k]!=null)v[k]=src.cfg[k]
  if(i===3)for(const k of MeltLayers.legacyTiming)if(src.cfg[k])v[k]=src.cfg[k]
+ if(i===8&&src.cfg.acoustics)v.acoustics=src.cfg.acoustics
+ if(i===4&&src.cfg.voicePrint)Object.assign(v,{voicePrint:src.cfg.voicePrint,identity:src.cfg.identity})
  if(i===4){v.voice=s?s.voice||voices[0]:$('voice').value;v.weights=src.cfg.weights.slice()}
  if(i===7)Object.assign(v,{seed:s?s.seed??4:seed,phones:[...(s?s.phones||[]:phones)],restricted:s?s.restricted||0:restricted,mode:src.cfg.mode})
  return v
 }
 function putLayer(i,v){
+ for(const k of extraKeys(i)){delete cfg[k];if(v[k]!=null)cfg[k]=v[k]}
+ if(i===4){
+  delete cfg.voicePrint;delete cfg.identity
+  if(v.voicePrint)Object.assign(cfg,{voicePrint:v.voicePrint,identity:v.identity??100})
+ }
+ if(i===8){delete cfg.acoustics;if(v.acoustics)cfg.acoustics=v.acoustics}
  if(i===3)for(const k of MeltLayers.legacyTiming){
   if(v[k])cfg[k]=v[k];else delete cfg[k]
  }
@@ -2170,7 +2295,7 @@ function rename(i=null,existing=false){
   $('saveTitle').textContent=ui('Karakter adını değiştir','Rename character')
   $('name').value=current
   $('warning').textContent=ui('Sadece kayıt adı değişir. Taslaktaki ses ayarları korunur.','Only the saved name changes. Draft settings are preserved.')
- }else if(character&&!current&&draftName)$('name').value=draftName
+ }else if(character&&!current&&draftName)$('name').value=publishedId?draftName.slice(0,62)+' 2':draftName
  $('saveform').querySelector('.primary').textContent=action
  $('savebox').showModal();$('name').select()
 }
@@ -2202,7 +2327,7 @@ function writeProfile(name){
   summary();rememberControls({...snapshot(),chosen,pitchBefore04});persist()
  })
 }
-$('save').onclick=()=>current?writeProfile(current):rename()
+$('save').onclick=()=>publishedId?saveInstalledVoice(publishedId):current?writeProfile(current):rename()
 $('copy').onclick=()=>rename()
 document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!document.querySelector('dialog[open]')){
@@ -2331,6 +2456,9 @@ async function boot(){
   $('speechModel').replaceChildren($('speechModel').options[0])
   $('speechModel').disabled=true
  }
+ if(Object.values(installed()).some(v=>v.engine==='glados')){
+  $('speechModel').add(new Option('EN · GLaDOS VITS','glados'));$('speechModel').disabled=false
+ }
  const profiles=JSON.parse(localStorage.land8||'{}')
  const defaultVoice=MeltSpeech.library.defaultVoice
  let query=new URLSearchParams(location.search)
@@ -2349,11 +2477,15 @@ async function boot(){
   const name=query.get('profile'),db=JSON.parse(localStorage.land8||'{}')
   if(Object.hasOwn(db,name))s={...pendingProfile('profile',name,db[name]),current:name}
  }
+ if(s.publishedId&&installed()[s.publishedId]){
+  const draft=installedDraft(s.publishedId)
+  if(!s.two||draft.two)s={...s,...draft,two:!!draft.two}
+ }
  if(!Object.keys(s).length&&installed()[defaultVoice])s=installedDraft(defaultVoice)
  if(!handoff&&query.has('voice')){
   let id=query.get('voice')
   if(id==='serona'&&!installed()[id])id=defaultVoice
-  if(Object.hasOwn(installed(),id))s=installedDraft(id)
+  if(Object.hasOwn(installed(),id)){if(s.publishedId!==id||!s.two)s=installedDraft(id)}
   else error(ui('API sesi bulunamadı.','API voice not found.'))
  }
  if(query.has('part'))s.part=Math.trunc(Number(query.get('part')))||0

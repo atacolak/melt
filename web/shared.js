@@ -282,9 +282,10 @@ function effective(design,values,off){
    if(codec.test(k))p[+k.slice(1)]=baseMix[+k.slice(1)]
    else if(k!=='where')d[k]=base[k]
   }
-  if(i===3)for(const k of legacyTiming)delete d[k]
-  if(i===0)d.questionScope=0
-  if(i===4){delete d.weights;d.blend=0;d.color=0}
+  if(i===3){delete d.phoneClock;delete d.wordTime;for(const k of legacyTiming)delete d[k]}
+  if(i===0){d.questionScope=0;delete d.pitchEnd}
+  if(i===8){delete d.acoustics;delete d.levelEnd}
+  if(i===4){delete d.identityEnd;delete d.rhythmPrint;delete d.rhythmAmount;delete d.voicePrint;delete d.identity;delete d.weights;d.blend=0;d.color=0}
   if(i===7){p[86]=1;d.mode=0}
  }
  if(!p[11])d.tailRatio=0
@@ -341,13 +342,13 @@ const MeltSpeech=(()=>{
   }
   return parts
  }
- const mode=s=>s?.language==='tr'?(s.engine==='kokoro'?'tr-kokoro':'tr'):'en'
- const fields=key=>({language:key==='en'?'en':'tr',engine:key==='tr'?'kikiri':'kokoro'})
- const voicesFor=key=>key==='en'?MeltLayers.voices:trVoices
+ const mode=s=>s?.engine==='glados'?'glados':s?.language==='tr'?(s.engine==='kokoro'?'tr-kokoro':'tr'):'en'
+ const fields=key=>({language:key.startsWith('tr')?'tr':'en',engine:key==='glados'?'glados':key==='tr'?'kikiri':'kokoro'})
+ const voicesFor=key=>key.startsWith('tr')?trVoices:MeltLayers.voices
  function weights(v,voice,key){
   const names=voicesFor(key),orig=v.weights?.length===trVoices.length?v.weights:MeltLayers.weightsOf(v,voice)
   let vals=names.map((_,i)=>orig[i]||0)
-  if(voice==='Nisan'&&key!=='en'&&!v.weights)vals=names.map(n=>n==='Nisan'?10000:0)
+  if(voice==='Nisan'&&key.startsWith('tr')&&!v.weights)vals=names.map(n=>n==='Nisan'?10000:0)
   let total=vals.reduce((a,b)=>a+b,0)
   if(!total)return names.map((_,i)=>i===Math.max(0,names.indexOf(voice))?10000:0)
   if(total===10000)return vals

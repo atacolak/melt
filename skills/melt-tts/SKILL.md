@@ -3,7 +3,7 @@ name: melt-tts
 description: Read text aloud in MELT with Serona on the user's local desktop. Use for "sesli oku", "okut", "seslendir", "dinlet", TTS, or a controllable speech player.
 ---
 
-For listening, hand the requested text to the local browser player. The installed command works on the laptop and via its workstation relay. MELT shows each submission in the laptop's open studio. It can speak immediately if the listener opted into Live listening.
+For listening, hand the requested text to the local browser player. Use the installed command or ./melt-tts from a source checkout. MELT shows each submission in the open studio. It can speak immediately if the listener opted into Live listening.
 
 ```sh
 ~/.local/bin/melt-tts --web --sender omp --voice serona-flow "Signal received."
@@ -15,4 +15,6 @@ For intentional phrasing, keep related sentences on one line and put a new parag
 
 Submit once. The URL is a fallback. When the studio is open, leave the player in that tab and skip the link unless requested. Do not open a tab yourself. Successful submission means queued. The user controls playback and can pause, stop or skip. Do not claim the user heard it. If the queue is full, report that once and avoid retry loops. Use the web path for listening unless the user requests direct playback or a file.
 
-For a short WAV on the laptop, run `~/.local/bin/melt-tts --voice serona-flow -o speech.wav "Signal received."` there. The first render after idle can take several seconds. Check the exit code and WAV frames. Shell redirection only writes bytes and can leave an empty file after interruption.
+For a short WAV on the synthesis host, run `~/.local/bin/melt-tts --voice serona-flow -o speech.wav "Signal received."` there. The first render after idle can take several seconds. Check the exit code and WAV frames. Shell redirection only writes bytes and can leave an empty file after interruption.
+
+For voice design, use REFERENCE.md from the source checkout. Read /library.json for current snapshots and revisions. Test changes under a new voice ID. Compare the same sentence, then use a new sentence without a timing reference. Keep intelligibility, voice similarity and listening decisions separate. Never report a proxy score as a listening result. The optional listen_pair.py transfers audio to an explicitly chosen provider. Check authorization first.

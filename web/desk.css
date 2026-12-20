@@ -517,3 +517,7 @@ dialog textarea,dialog input:not([type=range]){color:var(--ink);background:#1013
 #scriptHelp{flex:1 1 260px}
 #readingBox .bar:last-child{border-top:1px solid var(--line);padding-top:14px}
 @media(max-width:540px){#readingBox{padding:14px}#readingBox .bar{gap:5px}#readingBox .bar button{padding:6px 8px}#readingBox #readingText{height:28vh}}
+
+.curve303{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;padding:10px 0}
+.curve303 label{font:12px system-ui;color:inherit;min-width:0}
+.curve303 input[type=number]{display:block;width:100%;box-sizing:border-box;padding:6px;font-variant-numeric:tabular-nums}

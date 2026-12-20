@@ -117,6 +117,36 @@ def check(browser):
     assert page.evaluate("reference.voice==='Lewis' && reference.cfg.rate===107")
     page.click('button[data-tab="0"]')
     assert page.is_visible('#layerPick')
+    # Check shared saves without writing to a real user's voice library.
+    page.select_option('#profiles', value='serona-flow')
+    assert page.evaluate('two && cfg.vowel===-27')  # Unsaved Pulse A survived switching voices.
+    page.click('#reset')
+    assert page.is_visible('#copy') and page.is_disabled('#save')
+    before = page.evaluate('snapshot()')
+    page.click('[data-step-range="-8"]')
+    after = page.evaluate('snapshot()')
+    after['synthesis'].update(jump=before['synthesis']['jump'],jumpMax=before['synthesis']['jumpMax'])
+    assert after == before
+    page.click('[data-step-range="-2"]')
+    assert page.evaluate('cfg.jump===-2 && cfg.jumpMax===3')
+    page.click('[data-step-range="-8"]')
+    requests = []
+    def intercept(route):
+        if route.request.method != 'POST':
+            route.continue_()
+            return
+        requests.append(route.request.post_data_json)
+        route.fulfill(json={'id':'serona-flow','revision':'new'})
+    page.route('**/v1/voices',intercept)
+    page.keyboard.press('Control+s')
+    page.wait_for_function('!two && !savingVoices.size')
+    assert len(requests)==1 and requests[0]['controlsOnly']
+    assert requests[0]['id']=='serona-flow' and requests[0]['revision']
+    assert requests[0]['profile']['synthesis']['jump']==-8
+    assert page.evaluate('localStorage.land8') == saved
+    page.click('#copy')
+    assert page.is_visible('#savebox')
+    page.click('#cancel')
     page.click('button[data-tab="3"]')
     page.click('#recipeLabel')
     preset('Model').click()

@@ -1,6 +1,6 @@
 # Inside MELT
 
-A character is a repeatable set of synthesis and mix settings. It needs no retraining. The studio makes a passage audible at each stage so that the designer can decide which change to keep.
+A character is a repeatable set of synthesis and mix settings. Core model weights stay fixed. The optional [reference tools](REFERENCE.md) can fit an input vector or provide an aligned symbol clock. The following layer map describes the Kokoro engine. The studio makes a passage audible at each stage so that the designer can decide which change to keep.
 
 ## What happens to a sentence
 

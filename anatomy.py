@@ -8,6 +8,7 @@ from scipy.ndimage import gaussian_filter1d
 bounds={
  'asideGap':(-100,250,0),'asideTone':(-6,6,0),
  'questionScope':(0,3,0),'questionShape':(0,2,0),'questionLift':(0,9,4),'questionChance':(0,100,100),'questionMs':(75,550,250),
+ 'wordTime':(50,800,100),
  'limitPitch':(0,1,0),'pitchCeiling':(75,490,230),
  'trShift':(-12,12,0),'trRhythm':(0,100,0),'trDecoder':(0,2,0),
  'center':(75,320,165),'scope':(0,5,0),'jump':(-8,8,-4),'jumpMax':(-8,8,-4),'stepChance':(0,100,100),'stepSeed':(0,2147483647,0),'carry':(0,100,0),'vClass':(0,4,0),'breath':(0,100,0),'follow':(0,100,0),'span':(0,155,100),
@@ -42,6 +43,35 @@ def config(raw):
   high=key+'Max'
   if high not in raw:out[high]=out[key]
   if out[key]>out[high]:out[key],out[high]=out[high],out[key]
+ for k,lo,hi in [('identityEnd',0,130),('pitchEnd',-12,12),('levelEnd',-24,6)]:
+  if k in raw:
+   if type(raw[k])!=int or not lo<=raw[k]<=hi:raise ValueError('Invalid automation endpoint '+k)
+   out[k]=raw[k]
+ if 'rhythmPrint' in raw:
+  v=raw['rhythmPrint'];w=raw.get('rhythmAmount',100)
+  if not isinstance(v,list) or len(v)!=128 or not all(type(x) in (int,float) and -5<=x<=5 for x in v) or type(w)!=int or not 0<=w<=100:
+   raise ValueError('Invalid rhythm vector')
+  out.update(rhythmPrint=v,rhythmAmount=w)
+ if 'phoneClock' in raw:
+  a=raw['phoneClock']
+  if not isinstance(a,dict) or len(a)>20 or not all(isinstance(k,str) and 1<=len(k)<=490 and isinstance(v,list) and len(v)==len(k)+2 and all(type(t)==int and 1<=t<=400 for t in v) and sum(v)<=2350 for k,v in a.items()):
+   raise ValueError('Invalid phoneme timings')
+  out['phoneClock']=a
+ if 'voicePrint' in raw:
+  v=raw['voicePrint'];amount=raw.get('identity',100)
+  if type(v)!=list or len(v)!=128 or any(type(x) not in (float,int) or not -3<=x<=3 for x in v) or type(amount)!=int or not 0<=amount<=130:
+   raise ValueError('Invalid decoder style')
+  out.update(voicePrint=v,identity=amount)
+ if 'acoustics' in raw:
+  a=raw['acoustics']
+  bounds_fx={'early':(0,60),'reflectionMs':(18,400),'slap':(0,55),'slapMs':(45,550),'space':(0,145),'dynamics':(-40,70),'decayMs':(110,2600),'formant':(85,115)}
+  if type(a)==dict:a={'dynamics':0,**a}
+  if type(a)!=dict or any(type(a.get(k))!=int or not lo<=a[k]<=hi for k,(lo,hi) in bounds_fx.items()):
+   raise ValueError('Invalid acoustic controls')
+  if type(a.get('eq'))!=list or len(a['eq'])!=7 or any(type(x)!=int or not -12<=x<=12 for x in a['eq']):raise ValueError('Invalid EQ')
+  curve=a.get('response',[0]*25)
+  if type(curve)!=list or len(curve)!=25 or any(type(x) not in (int,float) or not -45<=x<=12 for x in curve):raise ValueError('Invalid response')
+  out['acoustics']={**{k:a[k] for k in bounds_fx},'eq':a['eq'],'response':curve}
  if 'weights' in raw:
   weights=raw['weights']
   if type(weights)!=list or not weights or any(type(x) not in (float,int) or not 0<=x<=10000 for x in weights) or not sum(weights):
@@ -131,6 +161,10 @@ def timing(sym,d,c,series,events=None,gaps=None):
  if c['rate']!=100:
   for i,ch in enumerate(sym):
    if ch not in '.,;:!?_':d[i]=max(1,round(d[i]*100/c['rate']))
+ if c.get('wordTime',100)!=100:
+  for i,ch in enumerate(sym):
+   if ch==' ' and i and sym[i-1] not in '.,;:!?_':
+    d[i]=max(1,round(d[i]*c['wordTime']/100))
  if not vowels:vowels=[int(len(d)//2)]
  # A relative place in the reading, snapped to a nucleus, never a word lookup.
  at=int(d.sum()*c['where']/100)
@@ -392,6 +426,8 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
  lens=torch.tensor([ids.size(1)],device=model.device);mask=torch.zeros_like(ids,dtype=torch.bool)
  h=model.bert_encoder(model.bert(ids,attention_mask=(~mask).int())).transpose(-1,-2)
  style=ref[:,128:].to(model.device)
+ if c.get('rhythmAmount'):
+  style=style.lerp(tensor(c['rhythmPrint'],style),c['rhythmAmount']*.01)
  d=model.predictor.text_encoder(h,style,lens,mask)
  z,_=model.predictor.lstm(d)
  dur=torch.sigmoid(model.predictor.duration_proj(z)).sum(-1).round().clamp(min=1).long().flatten().cpu().numpy()
@@ -399,6 +435,12 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
  vowels=[] if inspect else None
  gaps=[] if inspect else None
  off,j,marks,orig=timing(sym,dur,c,series,vowels,gaps)
+ if ps in c.get('phoneClock',{}):
+  dur[:]=c['phoneClock'][ps]
+  off=np.r_[0,dur.cumsum()]
+  marks=[(i,int((dur[i]-orig[i])*25)) for i,_ in marks]
+  for e in vowels or []:e[-1]=int(dur[e[0]])*25
+  for e in gaps or []:e[-1]=int(dur[e[0]:e[0]+1+int(sym[e[0]+1:e[0]+2]==' ')].sum())*25
  if gaps:
   for e in gaps:e[0]=int(off[e[0]])*2
  if vowels:
@@ -421,6 +463,9 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
   v=gaussian_filter1d(A[0].cpu().numpy(),c['memory']/25,axis=-1)
   A=tensor(v,A)
  e=glitch(sym,off,j,c,F,A)
+ if c.get('pitchEnd'):
+  curve=np.exp2(np.linspace(0,c['pitchEnd']/12,len(F)))
+  F=np.where(F>55,F*curve,F)
  # The final F0 control is clamped only after all pitch and movement edits.
  # Preserve the uncapped curve for the independent oscillator and UI.
  if c['limitPitch']:
@@ -441,8 +486,17 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
    if c[amount]:
     pack=packs[c[key]]
     r=r.lerp(pack[min(len(pack)-1,len(ps)-1)][:,:128].to(r.device),c[amount]*.01)
+ donor=r
+ if c.get('identity'):
+  r=r.lerp(tensor(c['voicePrint'],r),c['identity']/100)
  torch.manual_seed(c['seed'])
  x=array(decoder(A,ft,n,r))
+ if 'voicePrint' in c and c.get('identityEnd',c['identity'])!=c['identity']:
+  # Shared excitation keeps both renders in phase. Crossfade over this take.
+  end=donor.lerp(tensor(c['voicePrint'],r),c['identityEnd']/100)
+  torch.manual_seed(c['seed'])
+  y=array(decoder(A,ft,n,end))
+  x=x+(y-x)*np.linspace(0,1,len(x),dtype=x.dtype)
  if c['mode']==8 and c['amount'] and c['ghost']:
   # A second decoder pass through a replayed latent segment. No PCM loop.
   echo=A.clone()

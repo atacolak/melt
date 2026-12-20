@@ -181,6 +181,30 @@ function installControls(){
  installAPI()
  installMixer()
 }
+async function writeVoice(id,profile,revision,controlsOnly=false){
+ const r=await fetch('/v1/voices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile,revision,controlsOnly})})
+ const data=await r.json()
+ if(r.status===409)throw Error(ui('Bu ses başka yerde değişti. Taslağın duruyor. Farklı kaydet ile koruyabilirsin.','Voice changed elsewhere. Your edits are still here. Use Save as to keep a copy.'))
+ if(!r.ok)throw Error(data.error.message)
+ const {lex,quote,numbers,style,...controls}=profile
+ installed()[id]=controls
+ MeltSpeech.library.voiceRevisions[id]=data.revision
+ if(id===MeltSpeech.library.defaultVoice)MeltSpeech.library.starter=controls
+ if(publishedId===id){
+  summary()
+  rememberControls({...snapshot(),chosen:{...chosen},pitchBefore04})
+ }
+ list();summary();persist()
+ return data
+}
+async function saveInstalledVoice(id){
+ if(savingVoices.has(id))return
+ savingVoices.add(id);summary()
+ try{
+  await writeVoice(id,{...snapshot(),name:installed()[id].name},MeltSpeech.library.voiceRevisions[id],true)
+ }catch(e){alert(e.message)}
+ finally{savingVoices.delete(id);summary()}
+}
 function installAPI(){
  const dialog=$('connect'),field=$('voiceId'),status=$('publishStatus')
  let available=[]
@@ -188,7 +212,7 @@ function installAPI(){
  function update(){
   const id=field.value,prev=selected()
   $('publishButton').textContent=prev?ui('Sesi güncelle','Update voice'):ui('API’ye aktar','Use for API')
-  $('linkInfo').textContent=ui('B tasarımının bir kopyasını yerel ajanlara açar. Sonraki düzenlemeler otomatik aktarılmaz.','Expose a snapshot of design B to local agents. Later edits stay in the studio until you update the voice.')
+  $('linkInfo').textContent=publishedId===id?ui('Kaydet, bu sesi stüdyoda ve ajanlarda günceller. Buradan metin okuma ayarlarını da aktarabilirsin.','Save updates this voice for Studio and agents. Update here to include script settings too.'):ui('B tasarımının bir kopyasını yerel ajanlara açar. Sonraki düzenlemeler otomatik aktarılmaz.','Expose a snapshot of design B to local agents. Later edits stay in the studio until you update the voice.')
   $('snippet').textContent=field.checkValidity()?'curl -fsS '+location.origin+'/v1/audio/speech \\\n  -H "Content-Type: application/json" \\\n  -d '+String.fromCharCode(39)+JSON.stringify({model:'melt',voice:id,input:isTR()?'Hazırım.':'Signal received.',response_format:'wav'})+String.fromCharCode(39)+' \\\n  -o speech.wav':''
   status.textContent=ui('Yerel sesler · ','Local voices · ')+available.map(v=>v.id).join(', ')
  }
@@ -214,13 +238,7 @@ function installAPI(){
   if(prev&&!confirm(id+ui(' adlı API sesi güncellensin mi?',' · replace the current API snapshot?')))return
   $('publishButton').disabled=true
   try{
-   const r=await fetch('/v1/voices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile:submitted,revision:prev?.revision})})
-   const data=await r.json()
-   if(!r.ok)throw Error(data.error.message)
-   const {lex,quote,numbers,...controls}=submitted
-   installed()[id]=controls
-   if(publishedId===id)discardDraft('api',id)
-   list();summary();persist()
+   const data=await writeVoice(id,submitted,prev?.revision)
    available=available.filter(v=>v.id!==id).concat(data)
    update();status.textContent=id+ui(' · API hazır',' · ready for API calls')
   }catch(e){status.textContent=e.message}finally{$('publishButton').disabled=false}
@@ -294,7 +312,7 @@ function installMixer(){
     [25,'Olasılık','Probability',100,'%'],[54,'Ara','Spacing',10,' s',0,.1],[52,'En az gecikme','Min delay',1000],[27,'En çok gecikme','Max delay',1000],
     [53,'En az seviye','Min level',90,'%'],[26,'En çok seviye','Max level',90,'%'],[28,'Kesit','Slice length',1150,' ms',60],
     [39,'Başlangıç','Start',900],[38,'Sapma','Variation',90,'%'],[31,'Kopyalar','Copies',4,'×',1],[30,'Uzaklık','Distance',100,'%'],
-    [32,'Ana sesi kıs','Duck lead',100,'%'],[71,'Giriş','Fade in',1200],[72,'Çıkış','Fade out',1200],[73,'Nadirlik','Rarity',100,'%']
+    [32,'Ana ses varken yankıyı kıs','Duck echo under lead',100,'%'],[71,'Giriş','Fade in',1200],[72,'Çıkış','Fade out',1200],[73,'Nadirlik','Rarity',100,'%']
    ])control([5,24,45,6,34,7,8,80].includes(k)?time:echo,k,ui(tr,eng),max,unit,min,step)
   }
   const listen=button('',()=>{playing?pause():play();listen.textContent=playing?'Ⅱ':'▶'})

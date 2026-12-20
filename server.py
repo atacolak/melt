@@ -61,8 +61,8 @@ def read_book():
 def speech_mode(req):
  lang=req.get('language','en')
  engine=req.get('engine','kikiri' if lang=='tr' else 'kokoro')
- if lang not in ('en','tr') or engine not in ('kokoro','kikiri','kikiri-nisan') or (lang=='en' and engine!='kokoro'):
-  raise ValueError('Use en with kokoro, or tr with kokoro, kikiri or kikiri-nisan.')
+ if lang not in ('en','tr') or engine not in (('kokoro','glados') if lang=='en' else ('kokoro','kikiri','kikiri-nisan')):
+  raise ValueError('Use en with kokoro or glados, or tr with kokoro, kikiri or kikiri-nisan.')
  return dict(language=lang,engine=engine)
 def hyphens(text):
  # Treat the Unicode hyphen and non-breaking hyphen like their keyboard
@@ -272,26 +272,35 @@ class Handler(SimpleHTTPRequestHandler):
     return json.loads(path.read_text()) if path.is_file() else []
    # Open installed voices as editable drafts. Never import script overrides.
    fields=('name','language','engine','voice','values','seed','restricted','phones','muted','synthesis')
-   published={}
+   published={};revisions={}
    for item in voice_list():
-    p=read_voice(item['id'])
-    published[item['id']]={k:p[k] for k in fields if k in p}
+    key=item['id'];p=read_voice(key)
+    published[key]={k:p[k] for k in fields if k in p}
+    revisions[key]=revision(p)
    # Templates always come from the bundled designs, even after a local API update.
    templates={p.stem:json.loads(p.read_text())['synthesis'] for p in sorted((ROOT/'voices').glob('*.json'))}
    return self.as_json(dict(en=source('english'),tr=source('turkish'),defaultVoice=DEFAULT_VOICE,
-                            starter=published[DEFAULT_VOICE],published=published,templates=templates))
+                            starter=published[DEFAULT_VOICE],published=published,voiceRevisions=revisions,templates=templates))
   return super().do_GET()
  def install_voice(self,req):
   key=voice_id(req.get('id'))
   p=req['profile']
   if not isinstance(p,dict) or not isinstance(p.get('name'),str) or not 0<len(p['name'])<=64:raise ValueError('Name your character first.')
+  if req.get('controlsOnly'):
+   # A studio save must not replace the agent's pronunciation settings
+   # with those of the open script, including a temporary reading.
+   old=read_voice(key)
+   if req.get('revision')!=revision(old):return self.invalid('Voice changed.',409)
+   if speech_mode(old)['language']!=speech_mode(p)['language']:
+    raise ValueError('Use Save as for a different language.')
+   p={**old,**{k:p[k] for k in ('language','engine','voice','values','seed','restricted','phones','muted','synthesis','style') if k in p}}
   mode=speech_mode(p)
   effective(dict(p,text=''),{})
   code,body=submit(dict(**mode,_profile=p,_validate=True))
   if code!=200:raise ValueError('The character could not be validated.')
   with voice_guard:
    old=next((v for v in voice_list() if v['id']==key),None)
-   if (old and old['revision'])!=req.get('revision'):return self.invalid('Voice has changed. Reopen the API panel.',409)
+   if (old and old['revision'])!=req.get('revision'):return self.invalid('Voice has changed. Save a copy or reload.',409)
    folder=DATA/'voices';folder.mkdir(parents=True,exist_ok=True)
    with tempfile.NamedTemporaryFile('w',dir=folder,delete=False) as f:
     json.dump(p,f,ensure_ascii=False,allow_nan=False)
@@ -343,7 +352,7 @@ class Handler(SimpleHTTPRequestHandler):
      return self.invalid('Expected input text (1–1200 characters).')
     if req.get('model','melt') not in ('melt','kokoro'):raise ValueError('Use model melt.')
     p=read_voice(requested_voice(req))
-    mode=speech_mode({**({} if 'language' in req else p),**req})
+    mode=speech_mode({**(p if req.get('language',p.get('language','en'))==p.get('language','en') else {}),**req})
     if mode['language']=='en' and p.get('language')=='tr':raise ValueError('Choose an English voice')
     fmt=req.get('response_format','mp3')
     if fmt not in ('wav','pcm','mp3') or req.get('speed',1)!=1 or req.get('instructions'):
