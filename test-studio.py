@@ -123,13 +123,14 @@ def check(browser):
     page.click('#reset')
     assert page.is_visible('#copy') and page.is_disabled('#save')
     before = page.evaluate('snapshot()')
-    page.click('[data-step-range="-8"]')
+    assert page.locator('[data-step-range]').count()==0
+    for field, value in [('#fjump','-5'),('#fjumpMax','2')]:
+        page.fill(field,value)
+        page.press(field,'Enter')
     after = page.evaluate('snapshot()')
+    assert (after['synthesis']['jump'], after['synthesis']['jumpMax']) == (-5,2)
     after['synthesis'].update(jump=before['synthesis']['jump'],jumpMax=before['synthesis']['jumpMax'])
     assert after == before
-    page.click('[data-step-range="-2"]')
-    assert page.evaluate('cfg.jump===-2 && cfg.jumpMax===3')
-    page.click('[data-step-range="-8"]')
     requests = []
     def intercept(route):
         if route.request.method != 'POST':
@@ -142,7 +143,8 @@ def check(browser):
     page.wait_for_function('!two && !savingVoices.size')
     assert len(requests)==1 and requests[0]['controlsOnly']
     assert requests[0]['id']=='serona-flow' and requests[0]['revision']
-    assert requests[0]['profile']['synthesis']['jump']==-8
+    assert requests[0]['profile']['synthesis']['jump']==-5
+    assert requests[0]['profile']['synthesis']['jumpMax']==2
     assert page.evaluate('localStorage.land8') == saved
     page.click('#copy')
     assert page.is_visible('#savebox')

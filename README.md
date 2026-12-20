@@ -4,7 +4,7 @@
 
 A local voice studio built on Kokoro. Start with a sentence, give it a voice, then decide how it moves through pitch, timing, repetition and resonance. Save a character and let an application speak with that same design.
 
-**Serona Flow** is the default in the studio, CLI and speech API. The old ID `serona` still selects Flow unless you install a custom voice with that ID. Kore sets the rhythm. The decoder blends timbre from Kore (43.72%), Onyx (12.56%) and Emma (43.72%). A stepped pitch curve, longer vowels, a 91% machine mix and occasional tape repeats give the voice its character. **Pitch → Steps and ending** offers **Gentle** (−2 to +3 semitones, the default) and **Fall** (−8 to 0). These shortcuts change only the two endpoints.
+**Serona Flow** is the default in the studio, CLI and speech API. The old ID `serona` still selects Flow unless you install a custom voice with that ID. Kore sets the rhythm. The decoder blends timbre from Kore (43.72%), Onyx (12.56%) and Emma (43.72%). A stepped pitch curve, longer vowels, a 91% machine mix and occasional tape repeats give the voice its character.
 
 [Studio guide](#design-a-voice) · [Agent integration](#connect-an-agent) · [How the synthesis works](DESIGN.md) · [Measurements](DESIGN.md#measurements)
 

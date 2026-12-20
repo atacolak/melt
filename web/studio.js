@@ -328,10 +328,6 @@ $('signal').onclick=()=>{
  $('signalDialog').showModal()
 }
 function summary(){
- for(const b of document.querySelectorAll('[data-step-range]')){
-  const lo=+b.dataset.stepRange
-  b.setAttribute('aria-pressed',cfg.jump===lo&&cfg.jumpMax===(lo===-8?0:3))
- }
  showNav();syncLayer();trSummary()
  $('legacy').hidden=!cfg.mode
  let weights=cfg.weights,label=mixLabel(weights)
@@ -742,18 +738,6 @@ function arrangeFields(){
    let r=rows.get(k==='stepSeed'?'fstepSeed':k)
    if(r)bank.append(r)
   }
-  if(tab===0&&keys.includes('jump')&&rows.has('jump')){
-   const line=node('div','','seedrow')
-   line.append(node('span',ui('Adım aralığı','Step range')))
-   for(const [name,lo,hi] of [[ui('İniş','Fall'),-8,0],[ui('Hafif','Gentle'),-2,3]]){
-    const b=button(name+(lo===-8?'  −8…0':'  −2…+3'),()=>{
-     cfg.jump=lo;cfg.jumpMax=hi;modify(true)
-    })
-    b.dataset.stepRange=lo
-    line.append(b)
-   }
-   rows.get('jump').after(line)
-  }
   if(bank.children.length>1)pair.append(bank)
  }
  area.prepend(pair)
@@ -1128,13 +1112,15 @@ function pendingProfile(kind,id,original){
   const cached=JSON.parse(draftStore(kind).getItem(key)??sessionStorage.getItem(key))
   if(!cached)return original
   if(same(cached.original,original))return {...original,...cached.controls}
-  // A 30.0 draft can predate Flow's new step range. Keep unrelated edits.
-  if(kind==='api'&&id==='serona-flow'&&cached.original?.synthesis?.jump===-8&&cached.original.synthesis.jumpMax===0){
-   const prior=cached.original
-   if(same({...prior,synthesis:{...prior.synthesis,jump:-2,jumpMax:3}},original)){
-    const c=cached.controls
-    if(c.synthesis.jump===-8&&c.synthesis.jumpMax===0)c.synthesis={...c.synthesis,jump:-2,jumpMax:3}
-    return {...original,...c}
+  // If only the published step bounds changed, keep unrelated draft edits.
+  const prior=cached.original,controls=cached.controls
+  if(kind==='api'&&prior?.synthesis&&controls?.synthesis&&original.synthesis){
+   const {jump,jumpMax}=original.synthesis
+   if(same({...prior,synthesis:{...prior.synthesis,jump,jumpMax}},original)){
+    const draft=controls.synthesis
+    if(draft.jump===prior.synthesis.jump&&draft.jumpMax===prior.synthesis.jumpMax)
+     return {...original,...controls,synthesis:{...draft,jump,jumpMax}}
+    return {...original,...controls}
    }
   }
  }catch{}
