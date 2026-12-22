@@ -7,8 +7,8 @@ from scipy.ndimage import gaussian_filter1d
 # Parameters also drive the browser's reset positions.
 bounds={
  'asideGap':(-100,250,0),'asideTone':(-6,6,0),
- 'questionScope':(0,3,0),'questionShape':(0,2,0),'questionLift':(0,9,4),'questionChance':(0,100,100),'questionMs':(75,550,250),
- 'wordTime':(50,800,100),
+ 'questionScope':(0,4,0),'questionShape':(0,2,0),'questionLift':(0,9,4),'questionChance':(0,100,100),'questionMs':(75,550,250),
+ 'naturalEnd':(0,1,0),'quietMs':(0,800,0),'wordTime':(50,800,100),
  'limitPitch':(0,1,0),'pitchCeiling':(75,490,230),
  'trShift':(-12,12,0),'trRhythm':(0,100,0),'trDecoder':(0,2,0),
  'center':(75,320,165),'scope':(0,5,0),'jump':(-8,8,-4),'jumpMax':(-8,8,-4),'stepChance':(0,100,100),'stepSeed':(0,2147483647,0),'carry':(0,100,0),'vClass':(0,4,0),'breath':(0,100,0),'follow':(0,100,0),'span':(0,155,100),
@@ -107,6 +107,20 @@ def syllables(sym):
    cuts.add(k)
  return sorted(cuts)
 
+def timed_syllables(sym,phones):
+ # Use the same cuts as the pitch layer, but measure them on the rendered
+ # clock. Stress marks share a row with the following phoneme in render_audio.
+ cuts=syllables(sym)
+ indexes=[len(sym[:i].replace('ˈ','').replace('ˌ','')) for i in cuts]
+ if not phones or indexes[-1]!=len(phones):return []
+ out=[]
+ for first,last in zip(indexes,indexes[1:]):
+  if first==last:continue
+  start=phones[first][1]
+  label=''.join(p[0].strip('ˈˌ') for p in phones[first:last])
+  out.append([label,start-phones[0][1],phones[last-1][2]-start])
+ return out
+
 # Ranges are sampled by phoneme position so changing an amount does not
 # reshuffle other positions or consume the neural decoder's random stream.
 def draw(c,key,sym,token):
@@ -134,12 +148,14 @@ def timing(sym,d,c,series,events=None,gaps=None):
    # A punctuation token often lasts a single tick. Include only its
    # adjacent separator, never the next phoneme or a word's final vowel.
    key='numberTime' if j in series else 'commaTime' if comma else 'sentenceTime'
-   if c.get('paragraphEnd') and j==len(sym)-2 and (c['paragraphTime'],c['paragraphTimeMax'])!=(100,100):
-    key='paragraphTime'
+   if j==len(sym)-2:
+    if c.get('paragraphEnd') and (c['paragraphTime'],c['paragraphTimeMax'])!=(100,100):key='paragraphTime'
+    elif c['naturalEnd']:key='naturalEnd'
    stop=j+1+int(sym[j+1:j+2]==' ')
    ticks=int(orig[j:stop].sum())
-   scale=draw(c,key,sym,j)
-   if (c[key],c[key+'Max'])!=(100,100):
+   scale=100 if key=='naturalEnd' else draw(c,key,sym,j)
+   if key=='naturalEnd':pass
+   elif (c[key],c[key+'Max'])!=(100,100):
     total=max(stop-j,round(ticks*scale/100))
     if stop==j+2:
      d[j]=min(total-1,max(1,round(total*int(orig[j])/ticks)))
@@ -224,6 +240,7 @@ def questions(sym,off,source,c):
  scope=c['questionScope']
  if not scope or not c['questionLift'] or not c['questionChance']:return
  for m in re.finditer(r'[^.!?]+(?=\?)',sym):
+  if scope==4 and m.end() not in c.get('polarMarks',()):continue
   comma=',' in m.group()
   if scope==2 and not comma or scope==3 and comma:continue
   word=re.search(r'[^_ ,;:]+(?=[ ,;:]*$)',m.group())
@@ -233,9 +250,16 @@ def questions(sym,off,source,c):
   if int.from_bytes(draw,'little')/2**32>=c['questionChance']/100:continue
   a=2*int(off[token]);b=2*int(off[m.end()])
   voiced=np.flatnonzero(source[a:b]>55)+a
-  if len(voiced)<3:continue
-  idx=voiced[voiced>voiced[-1]-round(c['questionMs']*.08)]
-  if len(idx)<3:continue
+  if not len(voiced):continue
+  start=voiced[-1]+1-round(c['questionMs']*.08)
+  idx=voiced[voiced>=start]
+  if len(idx)<3:
+   # A short final word can contain only one or two voiced frames. Let
+   # the rise begin on the preceding syllable within the same clause.
+   clause=max(m.group().rfind(ch) for ch in ',;:')+1
+   first=max(start,2*int(off[m.start()+clause]))
+   idx=np.flatnonzero(source[first:voiced[-1]+1]>55)+first
+   if len(idx)<3:continue
   # Time within voiced speech, so a stop consonant cannot absorb the rise.
   t=np.linspace(0,1,len(idx))
   smooth=lambda x:x*x*(3-2*x)
@@ -464,7 +488,12 @@ def synth(model,ps,ref,packs,c,series,inspect=False,decoder=None):
   A=tensor(v,A)
  e=glitch(sym,off,j,c,F,A)
  if c.get('pitchEnd'):
-  curve=np.exp2(np.linspace(0,c['pitchEnd']/12,len(F)))
+  lo,hi=0,len(F)
+  if 'rampTokens' in c:
+   a,b=c['rampTokens']
+   lo,hi=int(off[a]*2),int(off[b]*2)
+  curve=np.ones(len(F))
+  curve[lo:hi]=np.exp2(np.linspace(0,c['pitchEnd']/12,hi-lo))
   F=np.where(F>55,F*curve,F)
  # The final F0 control is clamped only after all pitch and movement edits.
  # Preserve the uncapped curve for the independent oscillator and UI.

@@ -30,22 +30,50 @@ const repeatIndex=[0,0,1,74,75,76,83]
 function repeatChance(m,p,g){
  return weightedChance(p[repeatIndex[g]]/100,repeatZipf(m),p[91])
 }
+// Stored rules use a complete spoken token. An occurrence is identified
+// separately by its position in this script, never by a visible substring.
+function stutterWord(text,lang){
+ return text.normalize('NFC').replace(/’/g,"'").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu,'').toLocaleLowerCase(lang==='tr'?'tr':'en')
+}
+function validWordStutters(rules,lang){
+ if(rules===undefined)return true
+ const seen=new Set()
+ return Array.isArray(rules)&&rules.length<=32&&rules.every(r=>{
+  if(!r||typeof r.word!=='string'||!r.word||r.word.length>64||/[\s\p{C}]/u.test(r.word)||Object.keys(r).length!==3||
+   r.word!==stutterWord(r.word,lang)||seen.has(r.word)||!Number.isInteger(r.syllable)||
+   r.syllable<0||r.syllable>63||!Number.isInteger(r.chance)||r.chance<0||r.chance>100)return false
+  seen.add(r.word);return true
+ })
+}
 function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
- let p=e.p,reps={},odds={},skipped=[],echo=[],last=trial?.previous??-1e8,prev=-1e8
+ const original=e.p
+ let p=e.p,reps={},odds={},skipped=[],echo=[],eligiblePairs=0,last=trial?.previous??-1e8,prev=-1e8
  function add(i,at,from,end,label){
   let start=from+(p[37]===5?0:p[39]),len=p[37]===5?end-start:Math.min(end-start,p[28]*(1-e.chance(i,639)*p[38]/100))
   if(len<1||at-prev<p[54]*1000)return
   echo.push({at,start,end:start+len,label,stress:!!meta[i]?.[5],delay:e.sample(i,987,p[52],p[27]),level:e.sample(i,988,p[53],p[26])});prev=at
  }
  if(!dry)meta.forEach((m,i)=>{
-  if(!p[86]&&!/\d/.test(m[0])){
+  if(trial?.wordParams)p=e.p=trial.wordParams(i)
+  const here=trial?.here?.get(m[14])
+  const rules=trial?.wordStutters
+  const word=(here||rules?.length)?stutterWord(m[0],trial.language):''
+  const pin=here?.word===word?here:rules?.find(r=>r.word===word)
+  if(pin&&!p[86]){
+   // A miss is silence for this token, never a second roll by the automatic layer.
+   const span=m[12]?.[3]?.[pin.syllable],roll=e.chance(i,38429)
+   if(span&&span[2]>0&&roll*100<pin.chance){
+    reps[i]=[8,...span,0] // Preserve the syllable onset in both tape and repeat modes.
+    if(trial?.inspect)odds[i]={pin:true,here:pin===here,chance:pin.chance,roll}
+   }
+  }else if(!p[86]&&!/\d/.test(m[0])){
    let options=[],miss=1,adjustedMiss=1
    pairs(m).forEach((pair,j)=>{
     const [g,ph]=pair
     if(restricted&&phones.has(ph)!==(restricted===1))return
     const base=p[repeatIndex[g]]/100,adjusted=repeatChance(m,p,g)
     const roll=e.chance(i,155+j*183)
-    if(trial?.inspect){miss*=1-base;adjustedMiss*=1-adjusted}
+    if(trial?.inspect){miss*=1-base;adjustedMiss*=1-adjusted;if(adjusted>0)eligiblePairs++}
     if(roll<adjusted)options.push({pair,base,adjusted,roll})
    })
    if(options.length){
@@ -64,6 +92,7 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
   if(p[37]===2&&m[5]&&z-t>=120)add(i,t,t,Math.min(stop,track.duration*1000),name)
   if(p[37]===3&&(!i||meta[i-1][6]))add(i,t,t,t+p[28],name)
  })
+ p=e.p=original
  if(!dry&&p[37]===4&&region&&e.chance(0,777)*100<p[25]&&p[26])add(0,region[0]*1000,region[0]*1000,region[1]*1000,'A–B')
  if(!dry&&!p[86]&&trial?.force==='syll'&&trial.pick!=null&&cycling)reps[trial.pick]=pairs(meta[trial.pick])[0]
  if(!dry&&trial?.force==='listenEcho'&&cycling&&region&&p[37]!==4&&!echo.some(v=>v.at>=region[0]*1000&&v.at<region[1]*1000)){
@@ -74,8 +103,9 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
  let winners=[], conflicts=[]
  for(let k in reps){
   let i=+k,b=reps[k];if(!b){delete reps[k];continue}
+  if(trial?.wordParams)p=e.p=trial.wordParams(i)
   let v=e.grain(i,b)
-  if(p[85]&&v.tape){
+  if(p[85]&&v.tape&&b[0]!==8){
    let core=meta[i][12]?.[2]
    if(!core){delete reps[k];continue}
    let [vowel,off,len,loss]=core
@@ -92,15 +122,19 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
   // must never lock out the next word. Resolve collisions locally.
   const prev=winners.at(-1)
   const gap=p[4]*1000
-  if(trigger-last<gap){conflicts.push(i);delete reps[k];continue}
-  if(prev&&trigger-prev.trigger<gap){
+  // Direct placements displace nearby automatic hits. Two deliberate marks
+  // can be adjacent. A normal candidate cannot displace either one.
+  const direct=b[0]===8
+  if(!direct&&trigger-last<gap){conflicts.push(i);delete reps[k];continue}
+  if(prev&&trigger-prev.trigger<gap&&!(direct&&prev.direct)){
    const preferRare=p[91] && (repeatZipf(meta[i])||4)<prev.z && e.chance(i,798)<p[91]/100
-   if(!preferRare){conflicts.push(i);delete reps[k];continue}
+   if(!direct&&(prev.direct||!preferRare)){conflicts.push(i);delete reps[k];continue}
    conflicts.push(prev.i);delete reps[prev.i];winners.pop()
   }
-  winners.push({i,trigger,z:repeatZipf(meta[i])||4})
+  winners.push({i,trigger,direct,z:repeatZipf(meta[i])||4})
  }
  for(let [k,b] of Object.entries(reps)){
+  if(trial?.wordParams)p=e.p=trial.wordParams(+k)
   const i=+k,v=e.grain(i,b)
   if(v.phantom){
    let at=meta[i][1]+b[2],start=at+v.skip/24
@@ -108,7 +142,8 @@ function makePlan(e,meta,track,region,restricted,phones,dry,trial,cycling){
   }
  }
  echo.sort((a,b)=>a.at-b.at)
- return {reps,echo,skipped,conflicts,odds}
+ e.p=original
+ return {reps,echo,skipped,conflicts,odds,eligiblePairs}
 }
 
 const MeltLayers=(()=>{
@@ -120,7 +155,7 @@ const buildGroups=()=>[
 [ui("Basamak","Step"),{scope:5,follow:100,span:14,jump:-4,jumpMax:-4}],[ui("Değişken","Variable"),{scope:5,follow:100,span:14,jump:-8,jumpMax:5,stepChance:65}],[ui("Kelime","Word"),{scope:3,follow:90,span:15}],[ui("Hece","Syllable"),{scope:4,follow:90,span:15}],[ui("Cümle","Sentence"),{scope:1,follow:90,span:15}],[ui("Düz · 165 Hz","Flat · 165 Hz"),{center:165,span:0,follow:0,scope:0}],['Model',{span:100}]],[
 ['ending',ui("Duraktan önce ton","Pitch before pause"),-7,7,0,' st',ui("Duraktan önceki son sesli bölümde seçilen aralığa kayar. 0 değişimi kapatır.","Bend the last voiced sound into the break. Listen to the end of the word before punctuation.")],
 ['reset',ui("Duraktan sonra ton","Pitch after pause"),-7,7,0,' st',ui("Aynı pasajda sonraki söz seçilen tonda başlar, kendi perdesine döner.","Restart the next phrase above or below its pitch, then settle. Needs speech after the break in this take.")],
-['questionScope',ui("Soru tonlaması","Question tone"),[ui("Kapalı","Off"),ui("Tüm sorular","All questions"),ui("Virgülden sonra","After a comma"),ui("Virgülsüz sorular","Without a comma")],1,ui("Soru işaretinden önceki son kelimeyi işler. Virgül için aynı cümlede ve pasajda virgül arar.","Shape the last word before a question mark. Comma rules look within this sentence and passage.")],
+['questionScope',ui("Soru tonlaması","Question tone"),[ui("Kapalı","Off"),ui("Tüm sorular","All questions"),ui("Virgülden sonra","After a comma"),ui("Virgülsüz sorular","Without a comma"),ui("Evet / hayır (EN)","Yes / no (EN)")],1,ui("Soru işaretinden önceki son kelimeyi işler. Virgül için aynı cümlede ve pasajda virgül arar.","Shape the last word before a question mark. Comma rules look within this sentence and passage.")],
 ['questionChance',ui("Uygulama şansı","Probability"),0,100,100,'%',ui("Her uygun soru için ayrı karar. Aynı pasaj ve desenle karar sabit kalır. %0 tasarımdaki olağan tonu korur.","One repeatable draw per eligible question and passage. At 0% the normal pitch design plays.")],
 ['questionShape',ui("Soru eğrisi","Question shape"),[ui("Yüksel","Rise"),ui("Basamak","Step"),ui("Yüksel ve dön","Rise and settle")],0,ui("Yüksel tizde biter. Basamak iki nota arasında geçer. Yüksel ve dön kelimenin içinde tepe yapar.","Rise finishes high. Step shifts between two notes. Rise and settle peaks inside the word.")],
 ['questionLift',ui("Yükselme","Lift"),0,9,4,' st',ui("Başlangıç notasından itibaren yarım ses. Tavan etkinse artış sınırlanır. 0 hareketi kapatır.","Semitones above the starting note, subject to the ceiling. Zero bypasses the gesture.")],
@@ -154,6 +189,8 @@ null, // Retired slot 2. Keep the other saved layer IDs stable.
 ['sentenceTime',ui("Cümle","Sentence"),0,300,100,'%',ui("Modelin noktalama ve ayraç süresini ölçekler. Çok uzatınca arada ses oluşabilir.","Scale the predicted stop and separator. Large changes can introduce a voiced sound.")],
 ['numberTime',ui("Sayı dizisi","Number list"),0,300,100,'%',ui("En az üç sayılık virgüllü dizilerdeki ayırıcıları ölçekler.","Scale the separators between three or more comma-separated numbers.")],
 ['paragraphTime',ui("Paragraf","Paragraph"),0,300,100,'%',ui("Yeni satırdan önceki son noktalama için kullanılır. 100–100 cümle ayarını korur.","Scale the last punctuation before a new paragraph. 100–100 keeps sentence timing.")],
+['naturalEnd',ui("Pasaj sonu","Passage ending"),[ui("Cümle ayarı","Sentence timing"),ui("Model süresi","Model timing")],0,ui("Son noktalama işaretini modelin öngördüğü sürede bırakır. Özel paragraf ayarı önceliklidir.","Keep the final stop at its predicted duration. An explicit paragraph range takes precedence.")],
+['quietMs',ui("Cümle arası ek süre","Extra sentence pause"),0,800,0,' ms',ui("Sentezden sonra uygun bir sessiz noktada bekler. Sessizlik yoksa ek süre uygulanmaz.","Wait at a quiet point after synthesis. Skip the pause if there is no quiet interval.")],
 ...timingRanges.map(k=>[k+'Max',k,0,300,100,'%']),
 ['detail',ui("Sesleri ayırt et","Phonetic detail"),0,100,100,'%',ui("%0’da fonetik ayrıntılar ortalamaya iner. İlk yarıda %0–1 arasını ince ayarlarsın. %100 modelin tüm ayrıntılarını korur.","0% blends phonetic features towards their mean. The first half of this dial covers 0–1%. 100% keeps all detail.")],
 ['memory',ui("Sesleri kaynaştır","Blend sounds"),0,130,0,' ms',ui("Artırınca komşu sesler birbirine karışır. Fazlası ünsüzleri bulanıklaştırabilir.","Blend adjacent sounds. Too much can blur consonants.")],
@@ -213,7 +250,7 @@ null, // Retired slot 2. Keep the other saved layer IDs stable.
 ['p75',ui("İçte ünsüz → ünlü","Inner C → vowel"),0,100,0,'%',ui("Sözcüğün içinde bir ünsüzden ünlüye geçerken şans verir. Örneğin banana içindeki na. Uzun sözcüklerin birden fazla şansı olabilir.","Each internal consonant-to-vowel transition has a chance. A word may contain several.")],
 ['p76',ui("Ünlü → ünsüz","Vowel → consonant"),0,100,0,'%',ui("Bir ünlünün ardından ünsüz geldiğinde o geçişe şans verir. Örneğin inside içindeki in.","The sound after a vowel must be a consonant.")],
 ['p83',ui("Son iki ses","Last two sounds"),0,100,0,'%',ui("Sözcüğün son iki sesinden en az biri ünlüyse o çifte şans verir. Örneğin caught sonundaki ot.","One of the two final sounds must be a vowel.")],
-['p4',ui("En az ara","Minimum gap"),0,15,4,ui(" sn"," s"),ui("Bir tekrar başladıktan sonra bu kadar saniye yeni bir tekrar başlayamaz. Azaltınca yakın kelimeler de seçilebilir.","The minimum time between audible repeat starts. Reduce to allow neighbouring words."),.1],
+['p4',ui("En az ara","Minimum gap"),0,15,4,ui(" sn"," s"),ui("Otomatik tekrarlar arasındaki en kısa süre. Elle seçilen heceler önceliklidir.","Space out automatic repeats. Explicit syllables take priority and can be adjacent."),.1],
 ['p86',ui("Takılma","Stutter"),[ui("Açık","On"),ui("Kapalı","Off")],0,ui("Kapalıyken tekrar duymazsın. Diğer tercihler saklanır.","Mute repeats while keeping the settings.")],
 ['p85',ui("Teyp nerede dönsün?","Loop position"),[ui("Ses çifti","Sound pair"),ui("Ünlünün içi","Inside vowel")],0,ui("Ses çiftinde seçilen geçişi döndürür. Ünlüde aynı kelimenin en belirgin ünlüsünün içine gider. Uygun ünlü yoksa kelime atlanır.","Repeat the selected transition or move to a strong vowel in the same word.")],
 ['p84',ui("Teyp olasılığı","Tape probability"),0,100,0,'%',ui("%0 kesiti önce dener, sonra seçilen ses çiftinin başına döner. %100 doğrudan kesitin olduğu yerde takılır. Arada iki tür karışır.","0% plays a fragment before the source. 100% loops in place and resumes.")],
@@ -226,7 +263,7 @@ null, // Retired slot 2. Keep the other saved layer IDs stable.
 ['p51',ui("En düşük ses","Minimum level"),0,100,77,'%',ui("İlk tekrarın en düşük seviyesi. %50 yaklaşık yarı genlik verir.","Lowest first-loop amplitude. 50% means half amplitude.")],
 ['p9',ui("En yüksek ses","Maximum level"),0,100,77,'%',ui("İlk tekrarın en yüksek seviyesi. %100 ana kesitle aynı genliği kullanır.","Highest first-loop amplitude. 100% matches the source slice.")],
 ['p47',ui("Her turda kıs","Decay per loop"),0,80,22,'%',ui("%20 seçersen her tur bir öncekinden %20 daha kısık çalar. Sıfırda bütün turlar eşittir.","At 20% each loop keeps 80% of the previous level.")]]],
-[ui("Çıkış","Output"),ui("Son ses nasıl duyulsun?","How should the result sound?"),ui("Yukarıdaki A düğmesi başlangıç sesini, B düğmesi bütün değişikliklerini dinletir. Bu efektler çalarken değişir.","Compare A with your current B design above."),[
+[ui("Çıkış","Output"),ui("Son ses nasıl duyulsun?","How should the result sound?"),ui("Karşılaştır ile iki sürümü dinle. Bu efektler çalarken değişir.","Use Compare to switch between versions as you adjust the effects."),[
 [ui("Kuru","Dry"),{p18:0,p19:0}],[ui("Uzak","Distant"),{p18:22,p19:15,p20:280}]],[
 ['p12',ui("Parlaklık","Brightness"),-40,60,0,'%',ui("Artırınca tizler daha belirgin gelir. Eksi değer sesi koyulaştırır.","Raise to bring out the high frequencies.")],
 ['p13',ui("Doygunluk","Saturation"),0,80,0,'%',ui("Artırınca kuvvetli tepeler daha çok sıkışır. Fazlası pürüzlü duyulabilir.","Round off louder peaks more strongly.")],
@@ -276,6 +313,7 @@ function weightsOf(v,voice){
 }
 function effective(design,values,off){
  let d={questionScope:base.questionScope,...migrate(design,off),trimTail:0},p=values.slice()
+ delete d.wordStutters // Applied after synthesis, so keep the neural cache reusable.
  for(let i of off){
   if(!order.includes(i))continue
   for(let k of keyset(i)){
@@ -291,56 +329,100 @@ function effective(design,values,off){
  if(!p[11])d.tailRatio=0
  return {design:d,values:p}
 }
-return {voices,groups,buildGroups,articulationRanges,timingRanges,legacyTiming,validLayer,migrate,base,baseMix,keyset,order,solo,weightsOf,effective}
+return {stutterWord,validWordStutters,voices,groups,buildGroups,articulationRanges,timingRanges,legacyTiming,validLayer,migrate,base,baseMix,keyset,order,solo,weightsOf,effective}
 })()
 
-if(typeof module!=='undefined')module.exports={MeltLayers,makePlan,pairs,repeatChance}
+// Plan whole utterances before synthesis. A line wrap is not a voice reset.
+// Score the whole suffix so a good local cut cannot strand a tiny last line.
+function planReading(text){
+ if(!/[\p{L}\p{N}]/u.test(text))return []
+ const words=[],breaks=[],costs=[]
+ let last=0,quoted=false,prefix=''
+ for(const m of text.matchAll(/\S+/gu)){
+  const w=m[0],gap=text.slice(last,m.index),prev=words.at(-1)||''
+  const paragraph=/\n\s*\n/.test(gap)
+  const abbreviation=/^(?:(?:[a-z]\.)+|(?:dr|mrs?|ms|prof|vs|etc|st|jr|sr|sn|örn)\.)$/iu.test(prev)
+  const stop=/[.!?…]["'”’)\]]*$/u.test(prev)&&!abbreviation
+  const clause=/[;:,—]["'”’)\]]*$/u.test(prev)
+  const penalty=quoted||abbreviation?25:paragraph?0:stop?0.4:clause?2.5:6
+  if((w.match(/["“”\x60]/g)||[]).length%2)quoted=!quoted
+  last=m.index+w.length
+  if(!/[\p{L}\p{N}]/u.test(w)){
+   if(words.length)words[words.length-1]+=' '+w
+   else prefix+=w+' '
+   continue
+  }
+  breaks.push({paragraph,penalty})
+  words.push(prefix+w)
+  prefix=''
+  // Numbers expand considerably in both front ends.
+  costs.push(w.length+6*(w.match(/\d/g)||[]).length)
+ }
+ const n=words.length,next=[],score=[],short=[]
+ score[n]=short[n]=0
+ for(let i=n-1;i>=0;i--){
+  let size=-1
+  score[i]=short[i]=Infinity
+  for(let j=i;j<n;j++){
+   size+=costs[j]+1
+   if(size>280&&j>i)break
+   const split=j+1===n?0:breaks[j+1].penalty
+   // Only allow a short passage when there is no complete packing without one.
+   const count=short[j+1]+Number(size<100)
+   const cost=score[j+1]+split+((size-180)/75)**2
+   if(count<short[i]||(count===short[i]&&cost<score[i])){
+    short[i]=count;score[i]=cost;next[i]=j+1
+   }
+  }
+ }
+ const parts=[]
+ for(let i=0;next[i];i=next[i]){
+  parts.push({text:words.slice(i,next[i]).join(' '),p:i>0&&breaks[i].paragraph,anchor:parts.length*1024})
+ }
+ return parts
+}
+
+// Source rows may be old pre-split fragments. Keep chapter boundaries.
+function planBook(rows){
+ const book=[]
+ for(let i=0;i<rows.length;){
+  const {section}=rows[i]
+  let text=rows[i++].text
+  while(i<rows.length&&rows[i].section===section){
+   text+=(rows[i].p?'\n\n':' ')+rows[i++].text
+  }
+  for(const p of planReading(text))book.push({...p,section,anchor:book.length*1024})
+ }
+ return book
+}
+
+if(typeof module!=='undefined')module.exports={planReading,planBook,MeltLayers,makePlan,pairs,repeatChance}
 
 // Speech language belongs to the saved character, independently of UI locale.
 const MeltSpeech=(()=>{
  const trVoices=[...MeltLayers.voices,'Nisan']
  const examples=[
-  'Merhaba Ata, ben Serona. Sesimi duyabiliyor musun?',
+  'Merhaba, ben Serona. Sesimi duyabiliyor musun?',
   'Işıkları kapattım. Şimdi konuşmaya başlayabiliriz.',
   'Üç çocuk, öğleden sonra üzüm ve çilek yiyecek.',
   'Her sinyal gelecekten gelen bir mesajdır.',
   'İstanbul’da yağmur yavaşladı. Küçük bir ışık, şehrin öbür ucunda yanıp sönüyor.',
   'Saat 09:30’da görüşürüz. Sinyal gücü yüzde yirmi beş.'
  ].join('\n')
- let book,library
+ let book,library,scripts
  async function init(){
   if(library)return
   const r=await fetch('/library.json',{cache:'no-store'})
   if(!r.ok)throw Error('Could not load scripts')
   library=await r.json()
-  book=library.tr
+  scripts={en:library.en,tr:library.tr}
+  library.en=planBook(scripts.en)
+  book=library.tr=planBook(scripts.tr)
  }
- const original=()=>book.map(x=>x.text).join('\n')
+ const original=(tr=true)=>scripts[tr?'tr':'en'].map(x=>x.text).join('\n')
  function passages(text=localStorage.meltReadingTR28){
   if(text==null||text===original())return book
-
-  let parts=[]
-  for(const line of text.trim().split(/\r?\n/)){
-   let rest=line.trim().replace(/\s+/g,' ')
-   if(!/[\p{L}\d]/u.test(rest))continue
-   let newParagraph=parts.length>0
-   while(rest){
-    let end=rest.length
-    if(end>170){
-     let chunk=rest.slice(0,171),stops=[...chunk.matchAll(/[.!?;:,]\s/g)]
-     end=(stops.at(-1)?.index??-1)+1
-     if(end<70)end=chunk.lastIndexOf(' ')
-     if(end<1)end=170
-    }
-    let t=rest.slice(0,end).trim()
-    if(/[\p{L}\d]/u.test(t)){
-     parts.push({text:t,p:newParagraph,anchor:parts.length*1024})
-     newParagraph=false
-    }
-    rest=rest.slice(end).trim()
-   }
-  }
-  return parts
+  return planReading(text)
  }
  const mode=s=>s?.engine==='glados'?'glados':s?.language==='tr'?(s.engine==='kokoro'?'tr-kokoro':'tr'):'en'
  const fields=key=>({language:key.startsWith('tr')?'tr':'en',engine:key==='glados'?'glados':key==='tr'?'kikiri':'kokoro'})

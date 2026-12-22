@@ -1,6 +1,7 @@
 kokoro==0.9.4
 misaki[en]==0.9.4
-torch>=2.8
+# spaCy curated-transformers still uses torch.jit.script.
+torch==2.14.0
 transformers==5.27.1
 zyphra-textnorm==0.4.2
 wordfreq==3.1.1

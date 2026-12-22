@@ -1,6 +1,6 @@
 'use strict'
 // Only the text is fixed. Both the formant examples and the sound cards
-// use B's donor, fusion, pronunciation, oscillator and output chain.
+// use the design's donor, fusion, pronunciation, oscillator and output chain.
 const samplesByGroup=[
  'A quiet signal travels through the machine.',
  'Light, metal, noise, relay, wire, yellow.',
@@ -50,7 +50,8 @@ function closeDemo(){
 }
 function demoRequest(text){
  const {design}=MeltLayers.effective(cfg,mix,muted)
- return {...payload(),...speechOptions(),text,design,paragraphEnd:false,opts:[0,0,0,$('voice').selectedIndex,0,-1,0,0]}
+ const {directions,...plain}=payload()
+ return {...plain,...speechOptions(),text,design,paragraphEnd:false,opts:[0,0,0,$('voice').selectedIndex,0,-1,0,0]}
 }
 function auditionBuffer(r,group,solo){
  const {x,m}=r,p=MeltLayers.effective(cfg,mix,solo&&group?new Set([...muted].filter(v=>v!==7)):muted).values
@@ -58,7 +59,7 @@ function auditionBuffer(r,group,solo){
   for(let i of repeatIndex.slice(1))if(i!==repeatIndex[group])p[i]=0
   p[4]=0;p[86]=0
  }
- return renderPreview(r,p,seed,restricted,phones)
+ return renderPreview(r,p,seed,restricted,phones,solo&&group?undefined:cfg.wordStutters)
 }
 function auditionPlay(buffer,at,done,loop=false){
  pause();ctx.resume()
@@ -134,7 +135,7 @@ function openDemo(hint,b,key){
   if(examples){
    sample.textContent=ui('Örnek ','Example ')+(sampleIndex+1)+' / '+examples.length
    sample.title=ui('Sonraki örnek','Next example')
-   compare.textContent=trialOn?ui('B’ye dön','Back to B'):neutral?ui('A · Model','A · Baseline'):ui('B · Ayarım','B · Current')
+   compare.textContent=trialOn?ui('Ayarıma dön','Back to my setting'):neutral?ui('Model','Baseline'):ui('Ayarım','My setting')
    compare.title=ui('Bu ayarı tek başına karşılaştır','Toggle only this parameter')
    compare.setAttribute('aria-pressed',String(!trialOn&&!neutral))
    req.paragraphEnd=key==='paragraphTime'
@@ -158,7 +159,7 @@ function openDemo(hint,b,key){
   }
   modeKey.textContent=solo?ui('Yalnız bu sıra','This row only'):ui('Tüm ayarlar','Full settings')
   modeKey.title=ui('Sıra ve profil arasında geç','Switch between row and profile')
-  label.textContent=solo?ui('Diğer sıralar kapalı, en az ara 0 sn. Ses ve ünlü filtreleri korunur.','Other rows muted, gap 0 s. Phone and vowel filters still apply.'):ui('B tasarımı · tüm katman ayarları geçerli.','B design · all layer settings apply.')
+  label.textContent=solo?ui('Diğer sıralar kapalı, en az ara 0 sn. Ses ve ünlü filtreleri korunur.','Other rows muted, gap 0 s. Phone and vowel filters still apply.'):ui('Tüm katman ayarların geçerli.','All your layer settings apply.')
   timer=setTimeout(async()=>{
    try{
     const hash=JSON.stringify(req)
@@ -168,7 +169,7 @@ function openDemo(hint,b,key){
     const {buffer,starts,ticks,plan,p}=auditionBuffer(r,g,solo)
     const resume=!!source;stop();buf=buffer;offset=Math.min(offset,buf.duration)
     start.disabled=false
-    status.textContent='B · '+(current||$('voice').value)+'  /  '+(g?get(key)+'%':groups[tab][0])
+    status.textContent=(current||$('voice').value)+'  /  '+(g?get(key)+'%':groups[tab][0])
     count.textContent=ticks.length+' / '+r.m.length+ui(' kelimede tekrar',' words repeated')
     if(examples){
      const tr=r.tr
@@ -180,8 +181,8 @@ function openDemo(hint,b,key){
      if(key==='tailRatio')detail=tr.vowelTail?tr.vowelTail[1]+' → '+tr.vowelTail[2]+' ms':ui('Ek kuyruk yok','No added tail')
      if(key==='rate')detail=req.design.rate+'%'
      count.textContent=detail||''
-     status.textContent=(trialOn?ui('Deneme','Trial'):neutral?'A':'B')+' · '+(current||draftName||$('voice').value)
-     label.textContent=muted.has(tab)?ui('Bu katman kapalı.','This layer is muted.'):key==='paragraphTime'?ui('Paragrafın sonu tek başına çalınır.','This take plays the paragraph ending on its own.'):ui('A bu ayarı sıfırlar. B geçerli ayarını çalar.','A resets only this control. B plays your current setting.')
+     status.textContent=(trialOn?ui('Deneme','Trial'):neutral?ui('Model','Baseline'):ui('Ayarım','My setting'))+' · '+(current||draftName||$('voice').value)
+     label.textContent=muted.has(tab)?ui('Bu katman kapalı.','This layer is muted.'):key==='paragraphTime'?ui('Paragrafın sonu tek başına çalınır.','This take plays the paragraph ending on its own.'):ui('Model, yalnızca bu ayarı sıfırlar. Ayarım, seçtiğin değeri çalar.','Baseline resets just this control. My setting uses your chosen value.')
      if(trialOn&&!muted.has(tab))label.textContent=ui('Bu deneme profilini değiştirmez.','Trial for this sample only. Your settings are unchanged.')
      if(key==='tailRatio'&&!tr.deess)label.textContent+=ui(' Tıslama saptanmadı.',' No hiss detected.')
     }
@@ -237,7 +238,7 @@ async function soundVowel(b,i){
   const {r}=await obtainOne(req,-1)
   if(ticket!==aidTicket)return
   const {buffer}=auditionBuffer(r,0,false)
-  $('aidState').textContent='B · '+(current||$('voice').value)+' · '+r.m[0][10]
+  $('aidState').textContent=(current||$('voice').value)+' · '+r.m[0][10]
   external=auditionPlay(buffer,0,()=>{if(ticket===aidTicket)stopVowels()})
  }catch(e){if(ticket===aidTicket){stopVowels();$('aidState').textContent=e.message}}
 }

@@ -3,10 +3,6 @@ import json,tempfile
 from pathlib import Path
 import server as server
 def test():
- assert server.phrases('Signal received. What next?')==['Signal received.','What next?']
- assert server.phrases('Dr. Lee sent 3.14 notes. Go.')==['Dr. Lee sent 3.14 notes.','Go.']
- for text in ('A "two. part" quote.', 'Open https://example.org/path. Please.'):
-  assert server.phrases(text)==[text]
  with tempfile.TemporaryDirectory() as d:
   server.book=Path(d)/'entries.json'
   def preview(req):
@@ -40,5 +36,5 @@ def test():
    except ValueError:pass
    else:raise AssertionError(text)
   assert update('list')['entries']==entries
- print('OK • phrase boundaries, preview, exact match, overrides, conflict, deletion')
+ print('OK • preview, exact match, overrides, conflict, deletion')
 if __name__=='__main__':test()

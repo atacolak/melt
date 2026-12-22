@@ -150,20 +150,27 @@ def dictionary(req):
   os.replace(tmp.name,book)
   return state(entries,tr)
 
-def phrases(text):
- # Split completed sentences, prefer punctuation for long clauses. Keep
- # abbreviations, decimal numbers, quoted spans and common markup together.
- if any(c in text for c in ('\x60','"','“','”','://','[',']')):return [text]
- tokens=text.split()
- result=[];start=0
- for i,w in enumerate(tokens):
-  n=i-start+1
-  end=w.endswith(('.', '!', '?')) and not re.fullmatch(r'(?i)(?:(?:[a-z]\.)+|(?:dr|mrs?|ms|prof|vs|etc|st|jr|sr)\.)',w)
-  split=n>=6 and w.endswith((',', ';', ':')) and not w[:-1].isdigit()
-  if end or split or n>=26 or i==len(tokens)-1:
-   result.append(' '.join(tokens[start:i+1]));start=i+1
- if len(result)>40:raise ValueError('Too many segments.')
- return result
+def speech_parts(req):
+ # Use the same JS as the studio on the synthesis host, including over SSH.
+ code,data=submit({'_planReading':req['text']})
+ if code!=200:return code,data
+ rows=json.loads(data)
+ if not rows:raise ValueError('Missing text')
+ if len(rows)>40:raise ValueError('Too many segments.')
+ parts=[dict(req,text=row['text'],paragraphEnd=i+1<len(rows) and rows[i+1]['p']) for i,row in enumerate(rows)]
+ return 200,parts
+
+def speech_audio(parts):
+ chunks=[];stats={}
+ for part in parts:
+  code,packet=submit(part)
+  if code!=200:return code,packet
+  header,pcm=packet.split(b'\n',1)
+  for key,value in json.loads(header).items():
+   stats[key]=stats.get(key,0)+value if isinstance(value,(int,float)) else value
+  chunks.append(pcm)
+ stats['segments']=len(parts)
+ return 200,(stats,b''.join(chunks))
 
 voice_guard=threading.Lock()
 DEFAULT_VOICE='serona-flow'
@@ -280,6 +287,7 @@ class Handler(SimpleHTTPRequestHandler):
    # Templates always come from the bundled designs, even after a local API update.
    templates={p.stem:json.loads(p.read_text())['synthesis'] for p in sorted((ROOT/'voices').glob('*.json'))}
    return self.as_json(dict(en=source('english'),tr=source('turkish'),defaultVoice=DEFAULT_VOICE,
+                            personalText=(DATA/'english.json').is_file(),
                             starter=published[DEFAULT_VOICE],published=published,voiceRevisions=revisions,templates=templates))
   return super().do_GET()
  def install_voice(self,req):
@@ -370,18 +378,18 @@ class Handler(SimpleHTTPRequestHandler):
     if len(req)==3:req.extend([0,0,-1,0,0])
     req={'opts':req}
    if not isinstance(req,dict) or not isinstance(req.get('text',''),str) or len(req.get('text',''))>1200:return self.send_error(400)
-   if streaming:
-    parts=phrases(req['text'])
-    if not parts:return self.invalid('Missing text')
    effective(req,entries)
+   if speech:
+    code,parts=speech_parts(req)
+    if code!=200:return self.invalid(parts.decode('utf-8','replace'),code)
   except (TypeError,AttributeError,KeyError):return self.send_error(400)
   except ValueError as e:return self.invalid(str(e))
-  if streaming:return self.pcm_stream(req,parts,started)
-  code,body=submit(req)
-  if speech:
+  if streaming:return self.pcm_stream(parts,started)
+  if not speech:code,body=submit(req)
+  else:
+   code,body=speech_audio(parts)
    if code!=200:return self.invalid(body.decode('utf-8','replace'),code)
-   header,body=body.split(b'\n',1)
-   stats=json.loads(header)
+   stats,body=body
    if fmt=='wav':
     buf=io.BytesIO()
     with wave.open(buf,'wb') as wav:
@@ -398,13 +406,13 @@ class Handler(SimpleHTTPRequestHandler):
   self.send_header('Content-Type',mime)
   self.send_header('Content-Length',str(len(body)))
   self.end_headers();self.wfile.write(body)
- def pcm_stream(self,req,parts,started):
+ def pcm_stream(self,parts,started):
   # Write a complete PCM phrase before requesting the next one. No WAV
   # headers in the stream. A failed later phrase must not look like EOF.
   self.close_connection=True
   try:
-   for idx,text in enumerate(parts):
-    code,packet=submit(dict(req,text=text))
+   for idx,part in enumerate(parts):
+    code,packet=submit(part)
     if code!=200:
      if idx==0:return self.invalid(packet.decode('utf-8','replace'),code)
      self.log_error('Segment %d returned %d',idx+1,code);return

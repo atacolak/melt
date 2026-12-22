@@ -90,7 +90,7 @@ def run():
             call('/v1/voices',install,origin=True,expected=409)
             call('/v1/voices',dict(install,revision=rev),origin=True)
             voices = json.loads(call('/v1/voices')[0])['voices']
-            assert {v['id'] for v in voices}=={'serona-flow','entropy-relay','viera-veil','studio-check'}
+            assert {v['id'] for v in voices}=={'serona-flow','entropy-relay','viera-veil','pip','mira','ironwick','studio-check'}
             assert json.loads(subprocess.check_output(cli+['--voices','--json']))['voices']==voices
             library = json.loads(call('/library.json')[0])
             assert 'lex' not in library['published']['studio-check']
@@ -110,6 +110,20 @@ def run():
             with wave.open(io.BytesIO(audio)) as w:
                 assert (w.getframerate(),w.getsampwidth(),w.getnchannels())==(24000,2,1)
                 assert w.getnframes()==json.loads(h['X-Melt-Timing'])['frames']
+            # The API must render a second-syllable repeat even without a
+            # matching automatic candidate. Its waveform should grow.
+            p = server.read_voice('pip')
+            probe = dict(body, voice='word-test', input='A tiny door.')
+            def directed(chance):
+                rule = dict(word='tiny',syllable=1,chance=chance)
+                return dict(p, values=[0 if i in (0,1,74,75,76,83) else n for i,n in enumerate(p['values'])],
+                            synthesis=dict(p['synthesis'],wordStutters=[rule]))
+            call('/v1/voices',dict(id='word-test',profile=directed(105)),origin=True,expected=422)
+            ver=json.loads(call('/v1/voices',dict(id='word-test',profile=directed(0)),origin=True)[0])
+            clean=call('/v1/audio/speech',probe)[0]
+            call('/v1/voices',dict(ver,profile=directed(100),controlsOnly=True),origin=True)
+            hit=call('/v1/audio/speech',probe)[0]
+            assert len(hit)>len(clean)+2400
             output = server.DATA/'test.wav'
             output.write_bytes(b'previous')
             failed = subprocess.run(cli + ['--voice','missing','-o',str(output),'Signal received.'],capture_output=True)
@@ -120,7 +134,14 @@ def run():
                 assert w.getframerate()==24000 and w.getnframes()>0
             pcm, h = call('/v1/audio/speech',dict(body,stream=True,response_format='pcm'))
             info = json.loads(h['X-Melt-Timing'])
-            assert info['segments']==2 and len(pcm)>info['frames']*2 and len(pcm)%2==0
+            assert info['segments']==1 and len(pcm)==info['frames']*2
+            long=dict(body,input=(body['input']+'\n')*8,response_format='pcm')
+            full,h=call('/v1/audio/speech',long)
+            stats=json.loads(h['X-Melt-Timing'])
+            pcm,h=call('/v1/audio/speech',dict(long,stream=True))
+            info=json.loads(h['X-Melt-Timing'])
+            assert stats['segments']==info['segments']==2
+            assert len(pcm)==len(full)==stats['frames']*2>info['frames']*2
             print('PASS: studio redirect, readings, expiry, static boundary, voice snapshots, atomic output, WAV and streamed PCM')
         finally:
             api.shutdown()

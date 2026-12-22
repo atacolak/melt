@@ -17,35 +17,63 @@ A character is a repeatable set of synthesis and mix settings. Core model weight
 
 The 230 Hz ceiling limits the fundamental when enabled. It leaves higher harmonics, unvoiced consonants and the duration plan intact. It is off in the included Serona preset. The machine path uses voicing confidence to estimate pitch and carries effect texture into audible releases.
 
-## The Serona listening experiment
+## Listen to Serona Flow
 
-The review recording uses one English passage throughout. It captures the studio's output directly. Durations below refer to the video, rounded to the nearest second. The first ten examples replay the opening, with a longer excerpt for the first substantial pause. The final pass plays the saved character in full.
+[![Watch Serona Flow take shape in MELT](docs/serona.jpg)](README.md)
 
-| Time | Change |
+[Play the film with sound](README.md) or [download the MP4](https://github.com/atacolak/melt/releases/download/v31.3/MELT-Serona.mp4). It uses the bundled [Serona Flow](voices/serona-flow.json) and the fifth entry in [the English examples](examples/english.json). The reader can combine short entries. To get exactly the same line, paste this into **Edit**, press Enter and choose **Passage**.
+
+> Emergent planetary networks turn a tiny pulse into a conversation between distant machines.
+
+Start with **Layers → All off**. Enable the next switch on each pass. Keep the other switches on and restore the saved values after each contrast. The film combines Studio captures, animated pointers, direct audio exports and explanatory graphics. Short machine comparisons are level matched. The first and last full passes let you judge the character in context.
+
+| Time | Listen for |
 | --- | --- |
-| 00:00 | All layers off, no selected timbre sources, silent setup |
-| 00:03 | Kore for rhythm and timbre |
-| 00:07 | Add Onyx, preserving the relative share of Kore |
-| 00:11 | Add Emma. The mix reaches 43.72% Kore, 12.56% Onyx and 43.72% Emma |
-| 00:14 | Enable pauses and 90% speed |
-| 00:20 | Enable articulation, first vowel +75% |
-| 00:24 | Apply stepped pitch |
-| 00:28 | Quantize motion on a 300-cent grid |
-| 00:34 | Enable vibration at 88% and its nested resonance layer |
-| 00:37 | Add a tape repeat |
-| 00:41 | Add 8% room reverb and 8% echo |
-| 00:46 | Revert to the saved Serona profile. Pauses and resonance are bypassed |
+| 0:00 | Kore with all seven layers bypassed. |
+| 0:08 | Fusion keeps Kore’s rhythm. Timbre is 43.72% Kore, 12.56% Onyx and 43.72% Emma. |
+| 0:16 | Articulation adds 55–75% to stressed vowels. Compare 70% and 135% speed, then −60% and +180% vowel length at 100% speed. |
+| 0:41 | Pitch splits four words at primary stress. Compare a 150 Hz fixed centre, natural inflection at 100% and a +4 st step. |
+| 1:08 | Motion brings the pitch onto a 300-cent grid. Listen with both interval and hold at zero, then restore 300 and 55. |
+| 1:26 | Vibration introduces eight harmonics. Compare 75%, 100% and 91% machine. |
+| 1:48 | Stutter catches the vowel in “Emergent”. This take repeats about 53 ms once after a 5 ms gap. |
+| 2:03 | Output adds chorus, ring modulation, 8% reverb and an 8% echo delayed by 120 ms. |
+| 2:11 | Direct selection changes the pace of “tiny pulse” alone. |
+| 2:21 | Try another line with all layers on. Listen to “make” and the closing question. |
+| 2:44 | Serona Flow with the local edit removed and the saved settings restored. |
 
-[voices/serona-flow.json](voices/serona-flow.json) stores the settings and bypasses together. The review passage and the private browser dictionary are separate from that profile. The repository uses original short example passages so that someone can try the studio without a private reading library.
+### How pitch and motion interact
+
+1. **Pitch centre** picks the region used to estimate the centre. Choose Passage, Sentence, Comma group, Word, Syllable or Step. The estimate uses the median of voiced frames in semitones.
+2. **Auto centre** interpolates from **Fixed pitch** to the local estimate. Serona moves 89% of the way from 201 Hz towards each word’s median on a logarithmic scale.
+3. **Step** reveals **Down / up**. An eligible word has a vowel before its first primary stress and at least three voiced 80 Hz frames on each side of the split. The pattern seed, token position and phoneme string determine separate draws for probability and interval. A range of −4 to 0 st can go down by a fractional amount. Setting both ends to +4 gives each successful draw +4. The two centres preserve the original centre when weighted by voiced frame count.
+4. **Natural inflection** returns a fraction of the original melody around each centre. At 0% the target stays on the centre before drift. At 100% the raw target follows the model and the centre cancels out. Motion, drift, asides and final gestures can still change the result.
+5. **Motion** rounds the target relative to each local centre. Moving off a held note takes a displacement greater than half the interval plus **Hold note**. For Serona that is 150 + 55 = 205 cents. The ±125 cent slow drift alone cannot cross that threshold from the centre. A new pitch group can still establish a new centre. The grid spacing does not prescribe the size of the step at a word boundary.
+6. **Hold last word** pulls the closing pitch towards its centre. Serona reduces the final interval by 20%. The requested +4 st becomes +3.2 on “machines”. Question gestures act separately and an optional ceiling limits the result.
+
+In the recorded main line the logged intervals after the closing adjustment are “Emergent” −3.03, “conversation” −3.20, “between” −0.20 and “machines” −1.79 st. These are control values. The recorded second line, “I think we can make it. Are you staying?”, has zero eligible splits. Changing only the interval to +4 produced identical WAVs. The question still rises.
+
+### From the model to the machine
+
+Kokoro’s style input has two 128-value halves. The decoder receives a weighted timbre vector. The predictor receives the rhythm donor’s vector. [The synthesis code](anatomy.py) edits phoneme durations in 25 ms units, then computes the pitch and energy curves. At 70% speed the speech durations scale by about 100/70 before rounding. Punctuation and targeted vowel holds have their own rules. An active contextual hold replaces the general vowel adjustment for that vowel.
+
+[The machine channel](mixland.py) generates harmonics and shapes them with the spectral envelope of the speech. It retains speech detail, especially at high frequencies. Follow pitch uses local anchors for the oscillator. Serona uses 85% pull, a 65–300 Hz range and eight harmonics. The extra Resonance controls are bypassed in this preset.
+
+The two channels are levelled separately. At 91%, the lead uses 0.09 × decoder + 0.91 × machine before the remaining effects. These are amplitude coefficients. The choice of 91% leaves a little direct speech in the mix. Listen to consonants and sustained vowels to decide whether you prefer 75%, 91% or 100%. All three are character choices.
+
+### What belongs to a line
+
+[Word direction](web/direction.js) stores changes against the current character and script in memory. The renderer keeps sentence context, obtains an alternate take and substitutes only the marked words. It aligns both 24 kHz channels, 80 Hz pitch curves and 40 Hz duration ticks. Boundary fades stay inside the edit for up to 6 ms. The result then goes through the repeat plan and effects. A new synthesis setting can require another pass over the passage.
+
+In the film, slowing “tiny pulse” to 70% extends the marked words from 925 to 1,300 ms. Including the separator, “into” moves 400 ms later. On the recorded take, both pre-effect channels outside the range matched the original sample for sample after alignment. Final playback can include effect tails or a different repeat schedule. Keep the WAV for the performance and the JSON for future readings.
 
 ## Integration boundaries
 
 - The editor, mixer and transcript share one active character, transport, selection and undo surface. Interface translation is independent of the model and playback clock.
-- A local browser save stays in that browser. Publishing a named copy through the API panel writes an independent JSON snapshot to the server's data directory. An update must match the current revision. Browser renames do not break an existing agent's voice ID.
+- A local browser save stays in that browser. Using **Use voice → Connect an app** to install a named copy writes an independent JSON snapshot to the server's data directory. An update must match the current revision. Browser renames do not break an existing agent's voice ID.
 - The browser and the headless renderer use [the same planning rules](web/shared.js) and [the same effects engine](web/engine.js). [profile.cjs](profile.cjs) resolves bypassed layers before inference and the worker caches the resulting plan. Synthesis can vary with text, dictionary state, device and segmentation.
 - [frontend.py](frontend.py) handles English text. [chat_en.py](chat_en.py) expands standalone shorthand in prose. Explicit pronunciation entries take precedence. The existing English parser maps optional asides to pairs of comma indices before synthesis. [anatomy.py](anatomy.py) edits timing, conditioning and pitch inside Kokoro. [mixland.py](mixland.py) builds the machine channel. [worker.py](worker.py) holds the model, serializes inference and reuses a Node process for headless effects.
 - [server.py](server.py) exposes the HTML application and speech endpoint. It can start the worker locally or communicate with it over SSH. The worker exits after six minutes without a request. The next request loads the model again.
-- Adding a new neural backend would require an adapter for tokenization, predicted durations, pitch and energy curves, style embeddings and decoding. The current release ships one English backend. No general model importer or voice cloning is included.
+- Adding a new neural backend would require an adapter for tokenization, predicted durations, pitch and energy curves, style embeddings and decoding. Kokoro is the default English backend. The optional [GLaDOS adapter](REFERENCE.md) exposes a smaller set of controls. There is no general model importer.
 
 ## Measurements
 
@@ -63,3 +91,5 @@ Streaming produces each phrase independently. It can deliver a first response so
 ## Release checks
 
 The API test uses temporary state. It validates voice installation, revision conflicts, hidden server files, unknown voices, WAV format and streamed PCM. Separate tests cover repeat probability, pronunciation previews, final consonants, silence, timing and pitch ceilings. The browser workflow was exercised in Chrome and Firefox with a private reading library and temporary browser profiles.
+
+[The word direction test](test-direction.py) checks live playback, local timing, undo, overlap resolution, exported audio, comparison and character isolation.

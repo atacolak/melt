@@ -178,3 +178,23 @@ def compile_text(text,asides=None,**kw):
   if s.count(',')!=sum(q==',' for word in words for _,q in word):asides.clear()
   else:notes.extend('Aside · '+name for _,name in asides)
  return s,words,notes,round((mid-t)*1000,3),round((time.perf_counter()-mid)*1000,3)
+
+def polar_marks(words):
+ # Follow the G2P tokens so a dictionary expansion cannot move the lift
+ # onto a different question. Coordinates include Kokoro's initial sentinel.
+ auxiliaries={'am','is','are','was','were','do','does','did','have','has','had',
+              'will','would','shall','should','can','could','may','might','must'}
+ marks=set();i=1;first=None;after_comma=False
+ for word in words:
+  for text,ph in word:
+   if ph in ('.','?','!'):
+    if ph=='?' and first in auxiliaries:marks.add(i)
+    first=None;after_comma=False
+   elif ph in (',',':',';'):after_comma=True
+   else:
+    if first is None or (after_comma and first not in auxiliaries):
+     first=text.lower().replace('’',"'").removesuffix("n't")
+    after_comma=False
+   i+=len(ph)
+  i+=1
+ return marks

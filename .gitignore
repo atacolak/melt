@@ -12,3 +12,4 @@ __pycache__/
 /turkish.py
 /prepare_kikiri.py
 /test-turkish.py
+/.venv-melt-*/

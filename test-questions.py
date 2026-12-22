@@ -74,3 +74,51 @@ for signal,op in [(vowel,True),(x,False)]:
     wet,info=held(signal,65,op)
     assert 'vowelTail' not in info and np.array_equal(dry,wet)
 print('PASS: proportional carrier tail, unchanged clean and fricative endings')
+
+# The last word has two voiced frames. A short question may draw on the
+# previous vowel, never an earlier clause, silence, or a previous sentence.
+from anatomy import questions
+def brief_ending(symbols,frames=2,window=175):
+    clock=np.arange(len(symbols)+1)*2
+    voiced=np.zeros(clock[-1]*2)
+    for i,ch in enumerate(symbols):
+        if ch=='a': voiced[i*4:i*4+4]=150
+        if ch=='i': voiced[i*4:i*4+frames]=130
+    gestures=list(questions(symbols,clock,voiced,config(dict(questionScope=1,questionMs=window))))
+    return [g[0].tolist() for g in gestures]
+
+assert brief_ending('_a i?_')==[[4,5,6,7,12,13]]
+assert brief_ending('_a i?_',frames=0)==[]
+assert brief_ending('_a i?_',frames=4)==[[12,13,14,15]]
+assert brief_ending('_a, i?_')==[]
+assert brief_ending('_a. i?_')==[]
+assert brief_ending('_a    i?_')==[]
+print('PASS: brief question endings respect the voiced window and clause boundaries')
+
+# A stress symbol does not consume a phone row. The I token does consume one.
+from anatomy import timed_syllables
+phones = [['t',500,550],['ˈaɪ',550,675],['n',675,725],['i',725,775]]
+assert timed_syllables('tˈIni',phones)==[['taɪ',0,175],['ni',175,100]]
+assert timed_syllables('tˈIni',phones[:-1])==[]
+assert timed_syllables('',[])==[]
+
+from frontend import polar_marks
+from anatomy import timing
+from mixland import quiet_point
+tokens=[[['Why','a'],['?','?']],[['Can','a']],[['you','a'],['?','?']]]
+assert polar_marks(tokens)=={7}
+c=config(dict(questionScope=4,questionLift=1))
+c['polarMarks']={8}
+hits=list(questions(sym,off,raw,c))
+assert len(hits)==1 and np.isclose(hits[0][1][-1],2**(1/12))
+for natural,paragraph,expected in [(0,100,8),(1,100,4),(1,150,6)]:
+ c=config(dict(sentenceTime=200,naturalEnd=natural,paragraphTime=paragraph))
+ c['paragraphEnd']=True
+ clock=np.full(7,4)
+ timing('_a. a._',clock,c,set())
+ assert clock[2]==8 and clock[-2]==expected
+samples=np.ones((24000,2))*.1
+assert quiet_point(samples,100,450) is None
+samples[4800:7200]=0
+assert 200<=quiet_point(samples,100,450)<=300
+print('PASS: selective questions, natural final duration, quiet holds')

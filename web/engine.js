@@ -4,7 +4,7 @@ class Engine{
  set(m){
  if(m.lab!=null){this.lab=m.lab;this.once=true;this.next=null}
  if(m.ahead!==undefined)this.next=m.ahead
- if(m.params){this.p=m.params;if(!this.a.length)this.a=this.p.slice()}
+ if(m.params){this.zones=m.zones||null;this.main=this.p=m.params;if(!this.a.length)this.a=this.p.slice()}
  if(m.piece)this.audio.set(m.piece.id,m.piece)
  if(m.blocks){
   if(m.reset)this.audio=new Map()
@@ -71,7 +71,8 @@ class Engine{
  let length=p[36]?Math.max(1,Math.floor(budget*r/n-rest)):Math.round(budget*r)
  let span=(b?.[3]||m[4])*r,mid=(b?.[4]??m[8])*r
  let skip=Math.max(0,Math.min(span-length,mid-length*.38))
- if(b?.[0]===7)skip=Math.max(0,Math.round((span-length)/2))
+ if(b?.[0]===8)skip=0
+ else if(b?.[0]===7)skip=Math.max(0,Math.round((span-length)/2))
  else if(p[81]||p[82])skip=(span-length)*this.sample(i,751,p[81],p[82])/100
  let tape=this.chance(i,1655)<(p[84]||0)/100
  let phantom=n>1&&p[26]>0&&this.chance(i,611)<p[77]/100
@@ -109,6 +110,8 @@ class Engine{
  }
  finish(e,step){
  const [l,h,n,start]=e[6],p=this.p,r=this.r/1000,ms=this.target(e,step)
+ // Holds run inside the existing effect clock. No decoder retiming.
+ if(e[6][4]){this.wait=Math.round(e[6][4]*r);this.fade=0;return}
  if(l===h)return
  if(p[23]){
  let extra=ms-(h-l)/step
@@ -122,6 +125,7 @@ class Engine{
  render(out){
  let o=out[0],a=this.a,r=this.r
  if(!this.running||!this.x)return
+ if(this.zones?.length)this.p=this.zones.find(z=>this.pos>=z.lo&&this.pos<z.hi)?.p||this.main
  for(let j=0;j<a.length;j++)a[j]+=(this.p[j]-a[j])*.16
  let step=2**(a[10]/12),bits=2**(15-Math.round(a[14])),echo=Math.round(a[20]*r/1000),sat=1+a[13]/24,delta=6.283185*a[17]/r,mix=a[11]*.01
  let glide=2**(a[57]/12),fb=.46+.0045*a[30],filter=.44-.003*a[30],emix=a[58]*.01,esat=1+a[60]/24,ebits=2**(15-Math.round(a[61])),edelta=6.283185*a[64]/r,edelay=Math.round(a[67]*r/1000)
@@ -152,7 +156,10 @@ class Engine{
  if(boundary&&!this.rep&&!this.wait&&this.pos>=boundary[6][0]*r/1000){
  this.boundary++;this.finish(boundary,step);boundary=this.ends[this.boundary]
  }
- if(!this.wait&&this.idx<this.ev.length&&this.pos>=this.ev[this.idx][1]*r/1000)this.event(this.idx++)
+ if(!this.wait&&this.idx<this.ev.length&&this.pos>=this.ev[this.idx][1]*r/1000){
+  if(this.zones?.length)this.p=this.zones.find(z=>this.idx>=z.from&&this.idx<z.to)?.p||this.main
+  this.event(this.idx++)
+ }
  if(this.inner&&!this.rep&&!this.wait&&this.pos>=this.inner.at){this.trigger(this.inner.i);this.inner=null}
  let echoPlan=this.pattern?.echo
  if(echoPlan&&this.gidx<echoPlan.length&&this.pos>=echoPlan[this.gidx].at*r/1000&&!this.wait&&!this.rep){

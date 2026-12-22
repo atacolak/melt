@@ -31,14 +31,13 @@ function paintRange(el){
 }
 function compare(id){
  mode=id
- const ref=$('reference')
- const saved=ref.selectedOptions[0]?.dataset.voice?installed()[ref.value]:JSON.parse(localStorage.land8||'{}')[ref.value]
+ const saved=comparisonProfile($('reference').selectedOptions[0])
  reference=saved?{...saved,...unpack(saved)}:null
  summary();request(0)
 }
 $('reference').onchange=()=>compare('a')
-let zoomHold=0,flow='repeat',speed=1,zoom=1,left=0,follow=true,page=0,events=[],rev=0,offer,restoreOffer,advance=null,queued=null,waitEnd=false,preflight=null,navId=0,rehydrate=null
-let cfg={...base},mix=baseMix.slice(),seed=4,restricted=0,phones=[],tab=0,mode='b',part=0,passages=[],current='',two=false,loop=true,selection=null,drag=null
+let zoomHold=0,flow='next',speed=1,zoom=1,left=0,follow=true,page=0,events=[],rev=0,offer,restoreOffer,advance=null,queued=null,waitEnd=false,preflight=null,navId=0,rehydrate=null
+let cfg={...base},mix=baseMix.slice(),seed=4,restricted=0,phones=[],tab=0,mode='b',part=0,passages=[],current='',two=false,loop=false,selection=null,drag=null
 let ctx,work,init,loaded,pos=0,playing=false,job=0,timer,rendering=false,pending=null,highlight=-1,external=null
 const cache=new Map(),canvas=$('graph'),g=canvas.getContext('2d')
 const fittedDefaults={rhythmAmount:100,levelEnd:0,pitchEnd:0,identityEnd:100,identity:100,wordTime:100,'fx.dynamics':0,'fx.formant':100,'fx.space':0,'fx.decayMs':700,'fx.early':0,'fx.reflectionMs':80,'fx.slap':0,'fx.slapMs':170}
@@ -62,16 +61,34 @@ const mainStages=order.filter(i=>i!==6)
 const parentStage=i=>i===6?5:i
 function chooseStage(i){
  tab=i===2?3:i;page=0;panel();persist();rev++
+ if(matchMedia('(max-width:760px)').matches){$('order').classList.remove('expanded');$('layerList').setAttribute('aria-expanded','false')}
 }
 function audition(){
  mode='b';summary();report();persist()
  if(loaded&&loaded.hash===JSON.stringify(payload())){
-  clearTimeout(timer);pending=null;job++;sendMix();$('wav').disabled=false
-  $('runstate').className='';$('runstate').textContent=ui("B · canlı","B · live")
+  clearTimeout(timer);pending=null;job++;sendMix();$('wav').disabled=$('ear').disabled=$('signal').disabled=$('spectrum').disabled=false
+  $('runstate').className='';$('runstate').textContent=listeningTo()+ui(' · canlı',' · live')
  }else request(0)
 }
+const hasRepeatChance=()=>repeatIndex.slice(1).some(i=>mix[i]>0)||!!cfg.wordStutters?.some(r=>r.chance>0)||!!hereMarks()?.size
+const stutterActive=()=>!mix[86]&&hasRepeatChance()
+function layerActive(i){return !muted.has(i)&&(i!==7||stutterActive())}
+function repeatDefaults(){
+ if(hasRepeatChance()||cfg.wordStutters?.length)return {}
+ const idx=mix[84]===100?mix[85]?0:3:1
+ const defaults=groups[7][3][idx][1]
+ return Object.fromEntries(repeatIndex.slice(1).map(i=>['p'+i,defaults['p'+i]??0]))
+}
+function enableStutter(){
+ for(const [key,v] of Object.entries(repeatDefaults()))set(key,v)
+ mix[86]=0;muted.delete(7)
+}
 function toggleLayer(i){
+ if(i===7&&!layerActive(7)){
+  enableStutter();modify(true);return
+ }
  if(muted.has(i))muted.delete(i);else muted.add(i)
+ if(i===7&&tab===7)panel()
  audition()
 }
 $('resBack').onclick=()=>chooseStage(5)
@@ -97,7 +114,7 @@ function displayModel(key){
  $('voice').replaceChildren(...voices.map(v=>new Option(v,v)))
  if(voices.includes(prev))$('voice').value=prev
  $('editText').hidden=false;$('offer').hidden=isTR()||!offer;$('fresh').hidden=true
- $('pieces').setAttribute('aria-label',isTR()?ui('Türkçe pasajlar','Turkish passages'):ui('Meltdown pasajı','Meltdown passage'))
+ $('pieces').setAttribute('aria-label',ui('Pasajlar','Passages'))
  if(reading&&passages.length&&(before.startsWith('tr')!==key.startsWith('tr'))){
   reading.options={lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'}
  }
@@ -110,12 +127,24 @@ function displayModel(key){
  if(before!==key)Readings.refresh().catch(()=>{})
 }
 function fillPassages(){
- $('pieces').replaceChildren(...passages.map(({text,p,section},i)=>new Option(String(i+1).padStart(3,'0')+'  '+(section?section+'  ':p?'¶  ':'')+text.slice(0,95),i)))
- $('editText').textContent=reading?ui('Metni düzenle','Edit text'):ui('Metin ✎','Script ✎')
+ const picker=$('pieces')
+ picker.replaceChildren()
+ let group=picker,previous
+ for(const [i,{text,section}] of passages.entries()){
+  if(section!==previous){
+   previous=section
+   if(section){group=document.createElement('optgroup');group.label=section;picker.append(group)}
+   else group=picker
+  }
+  const option=new Option(String(i+1).padStart(3,'0')+'  '+text,i)
+  option.title=text;group.append(option)
+ }
+ refreshChapter()
+ $('editText').textContent=ui('Metni düzenle','Edit text')
  $('editText').title=ui('Metni ve okunuşu düzenle','Edit script and pronunciation')
  $('pieces').value=String(part)
  $('prev').disabled=!part;$('next').disabled=part===passages.length-1
- if(!loaded){$('phrase').textContent=passages[part]?.text||'';$('time').textContent='…';$('groupSpan').textContent='';$('report').textContent=''}
+ if(!loaded){$('phrase').textContent=passages[part]?.text||'';$('time').textContent='…';$('report').textContent=''}
 }
 function captureDraft(){
  return {...snapshot(),part,current,two,draftName,publishedId,chosen:{...chosen},pitchBefore04}
@@ -160,7 +189,6 @@ const makeCombinations=()=>[
 ]
 const combinations=makeCombinations()
 function chooseCombination([code,trDecoder,trShift,trRhythm]){
- const prior={...cfg},before=pitchBefore04,old=$('voice').value,off=muted.has(4)
  if(code==='04'){
   if(!pitchBefore04)pitchBefore04={center:cfg.center,follow:cfg.follow}
   Object.assign(cfg,{center:175,follow:42})
@@ -172,7 +200,6 @@ function chooseCombination([code,trDecoder,trShift,trRhythm]){
  Object.assign(cfg,{trDecoder,trShift,trRhythm})
  muted.delete(4)
  modify(true)
- undoable(code,()=>{cfg=prior;pitchBefore04=before;$('voice').value=old;if(off)muted.add(4);modify(true)})
 }
 function renderTurkish(){
  const box=$('trLab');box.replaceChildren();box.hidden=tab!==4||!isTR()
@@ -211,7 +238,7 @@ function trSummary(){
 }
 
 
-function list(){
+function list(resetReference=false){
  let db=JSON.parse(localStorage.land8||'{}'),names=Object.keys(db)
  const profilePicker=$('profiles')
  const option=(name,value,dirty)=>{
@@ -227,7 +254,7 @@ function list(){
   profilePicker.add(option(title,n,pendingProfile('profile',n,db[n]).two))
  }
  const api=document.createElement('optgroup')
- api.label=ui('Paylaşılan sesler · CLI ve API','Shared voices · CLI & API')
+ api.label=ui('Yerel sesler','Local voices')
  for(const [id,p] of Object.entries(installed())){
   if(p.language==='tr'&&!MeltSpeech.library.tr.length)continue
   const o=option(p.name,id,pendingProfile('api',id,p).two)
@@ -239,15 +266,15 @@ function list(){
  if(!publishedId)profilePicker.value=current
  $('renameProfile').disabled=!current
  names=names.filter(n=>(db[n].language||'en')===speechOptions().language)
- let picker=$('reference'),prev=picker.value,wasAPI=picker.selectedOptions[0]?.dataset.voice
- picker.replaceChildren(new Option(ui("Kaynak","Source"),''),...names.map(n=>new Option(n,n)))
+ const picker=$('reference'),finish=configureComparison(resetReference)
+ for(const name of names)if(name!==current)picker.add(new Option(name,name))
  for(const [id,p] of Object.entries(installed())){
   if((p.language||'en')!==speechOptions().language)continue
-  const o=new Option(p.name+' · API',id)
+  if(id===publishedId)continue
+  const o=new Option(p.name+(names.includes(p.name)?' · '+id:''),id)
   o.dataset.voice=id;picker.add(o)
  }
- const match=[...picker.options].find(o=>o.value===prev&&o.dataset.voice===wasAPI)
- if(match)match.selected=true
+ finish()
 }
 const layerMixKeys=new Set(order.flatMap(i=>keyset(i).filter(k=>codec.test(k)).map(k=>+k.slice(1))))
 function changedLayers(){
@@ -277,7 +304,7 @@ function showNav(){
   row.style.setProperty('--tone',color(i));row.append(b,toggle);nav.append(row)
  }
  for(let [n,i] of mainStages.entries()){
-  let r=nav.children[n],b=r.firstChild,t=r.lastChild,on=!muted.has(i)
+  let r=nav.children[n],b=r.firstChild,t=r.lastChild,on=layerActive(i)
   b.classList.toggle('on',parentStage(tab)===i);b.lastChild.hidden=!(diff.has(i)||i===5&&diff.has(6));b.title=groups[i][0]+(!b.lastChild.hidden?ui(" · karakterde kaydedilmemiş değişiklik"," · unsaved changes"):'')
   t.setAttribute('aria-checked',String(on));r.classList.toggle('off',!on)
   b.setAttribute('aria-current',parentStage(tab)===i?'true':'false')
@@ -295,7 +322,7 @@ function showNav(){
  $('steps').textContent=next!=null?groups[next][0]+' →':current&&!two?ui("Kaydedildi","Saved"):ui("Karakteri kaydet","Save character")
  $('steps').disabled=next==null&&!!current&&!two
  $('allOn').hidden=!muted.size
- $('previewNote').textContent=muted.size?muted.size+ui(" kapalı"," off"):''
+ $('previewNote').textContent=muted.size?[...muted].map(i=>groups[i][0]).join(', ')+ui(' kapalı',' off'):''
  $('previewNote').title=[...muted].map(i=>groups[i][0]).join(', ')
 }
 $('signalClose').onclick=()=>$('signalDialog').close()
@@ -314,7 +341,7 @@ $('signal').onclick=()=>{
   [events.length+ui(" olay"," events"),events.map(e=>e.label).join(' · ')||ui("Tekrar yok","No repeats"),Math.max(...[0,1,74,75,76,83].map(i=>p[i]))],
   ['%'+p[18]+ui(" oda"," room"),ui("Eko %","Echo %")+p[19]+' · '+p[20]+' ms',Math.max(p[18],p[19])]
  ]
- $('signalTitle').textContent=ui("Sinyal yolu · ","Signal path · ")+(a?'A':'B')
+ $('signalTitle').textContent=ui("Sinyal yolu · ","Signal path · ")+listeningTo()
  $('routes').replaceChildren(...order.map(i=>{
   let [v,details,amount]=info[i],off=bank.has(i)
   let row=button('',()=>{$('signalDialog').close();chooseStage(i)},'route')
@@ -331,21 +358,24 @@ function summary(){
  showNav();syncLayer();trSummary()
  $('legacy').hidden=!cfg.mode
  let weights=cfg.weights,label=mixLabel(weights)
+ const rhythm=$('voice').value,tones=voices.filter((_,i)=>weights[i])
+ const effects=[[18,ui('oda','room')],[19,ui('eko','echo')],[15,ui('koro','chorus')],[12,ui('tiz','tone')],[16,ui('metal','metal')],[13,ui('doyum','drive')]]
+  .filter(([i])=>mix[i]).map(([i,label])=>mix[i]+'% '+label)
  const stats=[
-  [ui("Pasaj","Passage"),ui("Cümle","Sentence"),ui("Grup","Group"),ui("Kelime","Word"),ui("Hece","Syllable"),ui("Basamak","Step")][cfg.scope]+' · %'+cfg.span,
-  cfg.inertia+' ms · %'+cfg.carry,
+  [ui("Pasaj","Passage"),ui("Cümle","Sentence"),ui("Grup","Group"),ui("Kelime","Word"),ui("Hece","Syllable"),ui("Basamak","Step")][cfg.scope]+' · '+(cfg.scope===5?(cfg.stepChance?cfg.jump+'…'+cfg.jumpMax+' st':ui('şans %0','chance 0%')):ui('tonlama %','inflection %')+cfg.span),
+  (cfg.stairs?cfg.stairs+' ct':cfg.hyst?ui('Tut ','Hold ')+cfg.hyst+' ct':ui('Sürekli','Continuous'))+' · '+cfg.inertia+' ms',
   null,
-  ui("Ünlü ","Vowel ")+cfg.vowel+(cfg.vowelMax===cfg.vowel?'':'–'+cfg.vowelMax)+'%',
-  $('voice').value+' · '+weights.filter(Boolean).length+ui(" ses"," voices"),
+  cfg.rate+ui('% hız','% speed'),
+  rhythm+(tones.length>1?' · '+tones.length+ui(' tını',' tones'):tones[0]!==rhythm?' → '+tones[0]:''),
   !mix[11]?ui("Pay sıfır","Zero mix"):('%'+mix[11]+' · '+(cfg.autoOsc?ui("Takip","Follow"):cfg.root+' Hz')),
-  '',mix[86]?ui("Kapalı","Off"):mix[87]+'–'+mix[35]+ui(" tur · "," loops \u00b7 ")+(mix[4]+'').replace('.',',')+ui(" sn"," s"),
-  '%'+mix[18]+ui(" oda · %"," rev \u00b7 %")+mix[19]+ui(" eko"," echo")
+  '',!stutterActive()?ui("Kapalı","Off"):mix[87]+'–'+mix[35]+ui(" tur · "," loops \u00b7 ")+(mix[4]+'').replace('.',',')+ui(" sn"," s"),
+  effects.slice(0,2).join(' · ')||ui('Çıkış','Output')
  ]
  if(speechKey==='glados'){stats[4]='VITS';stats[3]=cfg.rate+'%';stats[0]=stats[1]=ui('Model yönetiyor','Model controlled')}
  for(const b of $('order').querySelectorAll('[data-tab]')){
   let i=+b.dataset.tab,el=b.querySelector('small')
   el.textContent=muted.has(i)?ui("Kapalı","Off"):en?stats[i].replace(/%([0-9.]+)/g,'$1%').replace(',','.'):stats[i]
-  el.title=i===4?label:stats[i]
+  el.title=i===8?effects.join(' · '):i===4?rhythm+ui(' ritmi · ',' rhythm · ')+label:i===3?stats[i]+ui(' · Ünlü ',' · Vowel ')+cfg.vowel+'–'+cfg.vowelMax+'%':stats[i]
  }
  $('a').setAttribute('aria-pressed',String(mode==='a'))
  $('b').setAttribute('aria-pressed',String(mode==='b'))
@@ -357,13 +387,14 @@ function summary(){
  $('copy').hidden=!current&&!publishedId
  $('editor').classList.toggle('preview',mode!=='b')
  $('monitor').classList.toggle('bypassed',muted.has(tab)||mode==='a')
- $('domain').title=ui("Sürgüler her zaman B tasarımını düzenler","Sliders always edit B.")
- $('loop').hidden=!selection;$('flow').value=flow;$('speed').value=String(speed)
+ $('domain').title=ui('Sürgüler tasarımını değiştirir.','Sliders edit your version.')
+ $('loop').hidden=!selection;$('speed').value=String(speed)
  const busy=publishedId&&savingVoices.has(publishedId)
  $('save').textContent=busy?ui('Kaydediliyor…','Saving…'):(current||publishedId)&&!two?ui("Kaydedildi","Saved"):ui("Kaydet","Save")+(two?' •':'')
  $('save').disabled=!!busy||!!(current||publishedId)&&!two
+ updateWorkspace()
  $('save').title=publishedId?publishedId+ui(' · Stüdyo, CLI ve ajanlar için kaydet · Ctrl+S',' · Save for Studio, CLI and agents · Ctrl+S'):current?'“'+current+ui("” üzerine kaydet · Ctrl+S","” · overwrite · Ctrl+S"):ui("Yeni profil kaydet · Ctrl+S","Save new profile · Ctrl+S")
- $('blendInfo').textContent=label
+ $('blendInfo').textContent=ui('Tını · ','Timbre · ')+label
  $('blendSummary').hidden=tab!==4||speechKey==='glados'
  $('voice').disabled=speechKey==='glados'
  $('mixStrip').replaceChildren(...weights.map((p,i)=>{
@@ -424,6 +455,7 @@ function vowelRange(key){
 }
 function intervalField(key,mini){
  let [top,label,min,max,unit,help]=ranges[key]||vowelRange(key),pre=mini?'q':'f'
+ if(key==='oscMin')help+=ui(' İki uç arasındaki kesirli değerler de seçilebilir.',' Draws can include fractional semitones.')
  let field=node('div','','field bounds'),track=node('div','','dualbar')
  field.dataset.key=key
  let pair=node('div','','pairnums'),inputs=[]
@@ -537,6 +569,12 @@ function compose(){
  let equal=button(ui("Eşit dağıt","Equal weights"),()=>{cfg.weights=divide(ids,voices.map(()=>1),10000);modify(true)})
  equal.disabled=ids.length<2
  slot.append(node('b',ui("Tını karışımı","Timbre mix")),add,equal);box.append(slot)
+ const donor=$('voice').value
+ if(!cfg.voicePrint&&voices.includes(donor)&&cfg.weights[voices.indexOf(donor)]!==10000){
+  slot.append(button(ui('Yalnızca '+donor,'Use '+donor+' alone'),()=>{
+   cfg.weights=voices.map(v=>v===donor?10000:0);modify(true)
+  }))
+ }
  for(let i of ids){
   let row=node('div','','donor'),tag=node('span',voices[i])
   row.style.setProperty('--swatch',swatches[i]);row.dataset.donor=i
@@ -592,7 +630,7 @@ function precisionField(){
  return wrap
 }
 
-const oscExpanded=new Set(['tone'])
+const oscExpanded=new Set()
 function oscillatorEditor(){
  const box=$('fields'),on=cfg.autoOsc===1
  let osc=node('div','','oscPanel');box.append(osc)
@@ -616,10 +654,8 @@ function oscillatorEditor(){
   target.append(el);return el
  }
  let preset=(label,obj)=>button(label,()=>{
-  const prior=Object.fromEntries(Object.keys(obj).map(k=>[k,get(k)]))
   for(let [k,v] of Object.entries(obj))set(k,v)
   modify(true)
-  undoable(label,()=>{putLayer(5,prior);modify(true)})
  })
  const palette=node('div','','palette')
  const clean={autoOsc:1,oscRatio:100,oscMin:0,oscMax:0,oscEarly:0,oscLate:0,oscHold:0,noise:0,jitter:0,breath:0,oscLow:65,oscHigh:333}
@@ -633,7 +669,7 @@ function oscillatorEditor(){
   b.tonePreset=patchValues;palette.append(b)
  }
  const tips=node('small','','toneTips');tips.id='toneTips'
- osc.append(palette,tips)
+ osc.append(palette)
  let section=(id,label)=>{
   let block=node('details','','oscFold'),summary=node('summary','')
   let value=node('small','');value.id='osc_'+id
@@ -643,18 +679,19 @@ function oscillatorEditor(){
   osc.append(block);return block
  }
  if(on){
+  const tracking=section('tracking',ui('Perde takibi','Pitch tracking'))
   let ratio=node('div','','ratioLine'),quick=node('div','','ratioKeys')
   for(let v of [50,100,150,200]){
    let btn=preset(['½×','1×','1,5×','2×'][v/50-1],{oscRatio:v})
    btn.dataset.mult=v;quick.append(btn)
   }
-  field(ratio,'oscRatio');ratio.append(quick);osc.append(ratio)
-  field(osc,'oscLow')
+  field(ratio,'oscRatio');ratio.append(quick);tracking.append(ratio)
+  field(tracking,'oscLow')
   let limits=node('div','','oscInfo')
   limits.append(node('small',ui("Çarpan takip edilen tona uygulanır. Sınırlar en son devreye girer.","The ratio acts on tracked pitch. Limits apply last.")))
   let widen=button(ui("Aralığı genişlet","Widen range"),()=>{cfg.oscLow=1;cfg.oscHigh=520;modify(true)})
-  widen.id='oscWide';limits.append(widen);osc.append(limits)
-  field(osc,'pull')
+  widen.id='oscWide';limits.append(widen);tracking.append(limits)
+  field(tracking,'pull')
   let clock=section('clock',ui("Zaman ve basamak","Timing and pitch steps"))
   let buttons=node('div','','oscButtons')
   for(let [label,obj] of groups[5][3])if(obj.autoOsc)buttons.append(preset(label===ui("Tonu izle","Follow pitch")?ui("Eşzamanlı","In sync"):label,obj))
@@ -665,7 +702,7 @@ function oscillatorEditor(){
  }else{
   field(osc,'root');field(osc,'pull')
  }
- let timbre=section('tone',ui("Tını ve rezonans","Timbre and resonance"));osc.insertBefore(timbre,tips.nextSibling)
+ let timbre=section('tone',ui("Tını ve rezonans","Timbre and resonance"));osc.insertBefore(timbre,palette.nextSibling);timbre.append(tips)
  field(timbre,'partials');field(timbre,'tilt');field(timbre,'tailRatio')
  let r=node('div','','oscInfo')
  r.append(node('small',ui("Ünlü biçimi ve model ayrıntıları","Vowel shape and model detail")),button(ui("Rezonans ayarları ↗","Resonance settings ↗"),()=>chooseStage(6)))
@@ -687,7 +724,7 @@ function refreshOsc(){
  const still=!c.oscEarly&&!c.oscLate&&!c.oscMin&&!c.oscMax
  $('toneTips').textContent=band+(c.partials<12?ui('Alçak notalar boğuksa harmonikleri artır. ','Raise harmonics for muffled low notes. '):'')+(c.autoOsc&&still?ui('Zaman ve ek basamak sıfır. Değişme şansı etkisiz.','Timing and pitch offsets are zero. Change probability has no effect.'):'')
  let dirty=loaded?.hash!==JSON.stringify(payload())
- status.textContent=mode==='a'?ui("Kaynak çalıyor · B ile dinle","Source playing · switch to B"):muted.has(5)?ui("Titreşim kapalı · soldan aç","Vibration off · enable on the left"):!mix[11]?ui("Makine payını artırarak dinle","Raise machine mix to listen"):dirty?ui("Yeni perde hesaplanıyor…","Computing pitch…"):c.breath===100?ui("Fısıltıda düzenli titreşim yok","No periodic pitch in whisper mode"):!c.autoOsc?ui("Sabit merkez · ","Fixed centre · ")+c.root+' Hz':clipped?ui('Sınırda · %'+clipped.toFixed(1).replace('.',','),'At limit · '+clipped.toFixed(1)+'%'):ui("Perde belirlediğin aralıkta","Pitch in range")
+ status.textContent=mode==='a'?ui("Tasarımıma dön","Switch to My version"):muted.has(5)?ui("Titreşim kapalı · soldan aç","Vibration off · enable on the left"):!mix[11]?ui("Makine payını artırarak dinle","Raise machine mix to listen"):dirty?ui("Yeni perde hesaplanıyor…","Computing pitch…"):c.breath===100?ui("Fısıltıda düzenli titreşim yok","No periodic pitch in whisper mode"):!c.autoOsc?ui("Sabit merkez · ","Fixed centre · ")+c.root+' Hz':clipped?ui('Sınırda · %'+clipped.toFixed(1).replace('.',','),'At limit · '+clipped.toFixed(1)+'%'):ui("Perde belirlediğin aralıkta","Pitch in range")
  status.classList.toggle('clipped',!!clipped&&!quiet&&!dirty)
  let warn=$('oscWide')
  if(warn)warn.hidden=!clipped||quiet||dirty||c.oscLow===1&&c.oscHigh===520
@@ -695,7 +732,8 @@ function refreshOsc(){
  mixCtl.value=mix[11]
  for(let b of document.querySelectorAll('[data-mult]'))b.setAttribute('aria-pressed',String(+b.dataset.mult===cfg.oscRatio))
  let range=(a,b)=>a===b?a:a+' … '+b
- if($('osc_clock'))$('osc_clock').textContent=range(c.oscEarly,c.oscLate)+' ms · '+range(c.oscMin,c.oscMax)+' st · %'+c.oscChance
+ if($('osc_tracking'))$('osc_tracking').textContent=c.oscRatio+'% · '+range(c.oscLow,c.oscHigh)+' Hz'
+ if($('osc_clock'))$('osc_clock').textContent=range(c.oscEarly,c.oscLate)+' ms · '+range(c.oscMin,c.oscMax)+' st · '+c.oscChance+'%'
  $('osc_tone').textContent=c.partials+ui(' harmonik',' harmonics')+' · '+c.tilt+ui(' dB/okt',' dB/oct')
  $('osc_air').textContent=c.breath||c.noise||c.jitter?ui("Fısıltı %","Whisper %")+c.breath+ui(" · gürültü %"," · noise %")+c.noise+ui(" · sapma %"," \u00b7 jitter %")+c.jitter:ui("Kapalı","Off")
  showPitch()
@@ -725,7 +763,7 @@ function arrangeFields(){
   1:[[ui("Geçiş","Transition"),'carry','inertia','up','down'],[ui("Nota ve tepki","Note response"),'stairs','hyst','overshoot','release']],
   3:[[ui("Ses ayrımı","Definition"),'detail','memory','n'],[ui("Ünlüler","Vowels"),'vClass','vowel']],
   6:[[ui("Ünlü zarfı","Vowel envelope"),'env'],[ui("Tiz ayrıntılar","High frequencies"),'bypass']],
-  7:[[ui("Tekrar","Repeat"),'p87','p49'],[ui("Dağılım","Distribution"),'p4','p91']],
+  7:[[ui("Tekrar","Repeat"),'p87','p49','p36'],[ui("Dağılım","Distribution"),'p4','p91']],
   8:[[ui("Renk ve doku","Colour and texture"),'p12','p13','p15','p16'],[ui("Mekân","Space"),'p18','p19','p20']]
  }[tab]
  if(!columns)return
@@ -743,7 +781,7 @@ function arrangeFields(){
  area.prepend(pair)
  if(tab===3){
   const timing=node('div','','banks questions')
-  for(const [title,...keys] of [[ui('Zamanlama','Timing'),'rate','wordTime','commaTime','sentenceTime'],[ui('Diziler ve paragraflar','Lists and paragraphs'),'numberTime','paragraphTime']]){
+  for(const [title,...keys] of [[ui('Zamanlama','Timing'),'rate','wordTime','commaTime','sentenceTime'],[ui('Diziler ve paragraflar','Lists and paragraphs'),'numberTime','paragraphTime','naturalEnd','quietMs']]){
    const side=node('div','','bank')
    side.append(node('h3',title))
    for(const key of keys)if(rows.has(key))side.append(rows.get(key))
@@ -839,7 +877,7 @@ function panel(){
   $('explain').textContent=ui('VITS kendi ritmini, perdesini ve tınısını üretir. Hız için Söyleyiş, efektler için Çıkış bölümünü kullan.','VITS generates its own pitch, rhythm and timbre. Set speed in Articulation and effects in Output.')
   if(tab===3)$('fields').append(makeField(rows.find(x=>x[0]==='rate')))
   else $('fields').append(node('p',ui('Bu bölüm Kokoro sesleri içindir.','These controls apply to Kokoro voices.')))
-  summary();context();report();return
+  layerFocus();summary();context();report();return
  }
  if(tab===4)compose()
  if(tab===7){controls=[];loopFields()}
@@ -901,12 +939,12 @@ function panel(){
   details.append(button(ui('Kayıt akustiğini kaldır','Remove recording acoustics'),()=>{delete cfg.acoustics;modify(true)}))
   $('fields').append(details)
  }
- summary();context();report()
+ layerFocus();summary();context();report()
 }
 function makeField([key,title,min,max,d,unit,help,step],mini=false){
   if(key==='detail'){let el=precisionField();el.dataset.key=key;return addHint(el,help,mini)}
   if(ranges[key]||MeltLayers.articulationRanges.includes(key)||MeltLayers.timingRanges.includes(key)){let el=intervalField(key,mini);el.dataset.key=key;return el}
-  let short={scope:ui("Merkez","Centre"),n:ui("Seviye hareketi","Level motion"),p91:ui("Nadirlik etkisi","Rarity influence")}
+  let short={n:ui("Seviye hareketi","Level motion"),p91:ui("Nadirlik etkisi","Rarity influence")}
   let field=node('div','','field'),label=node('span',short[key]||title)
   field.dataset.key=key;field.append(label)
   if(Array.isArray(min)){
@@ -918,6 +956,11 @@ function makeField([key,title,min,max,d,unit,help,step],mini=false){
    let val=node('label','','value'),n=node('input','')
    n.type='number';n.min=min;n.max=max;n.step=step||1;n.value=get(key)
    n.setAttribute('aria-label',title+ui(" değeri"," value")+(unit?' ('+unit.trim()+')':''))
+   if(step>1){
+    const increment=ui('Adım · ','Increment · ')+step+unit
+    n.title=s.title=increment
+    help=(help?help+' ':'')+increment
+   }
    n.onfocus=()=>n.select()
    n.onkeydown=e=>{if(e.key==='Enter')n.blur();if(e.key==='Escape'){n.value=get(key);n.blur()}}
    n.onchange=()=>{
@@ -973,7 +1016,7 @@ function timingLabel(e){
  return /[.,:;!?]/.test(e.c)?({',':ui("Virgül","Comma"),'.':ui("Nokta","Full stop"),'!':ui("Ünlem","Exclamation"),'?':ui("Soru","Question"),':':ui("İki nokta","Colon"),';':ui("Noktalı virgül","Semicolon")})[e.c]:(word?word[0]+' ':'')+'/'+symbol(e.c)+'/'
 }
 function detailStatus(){
- let active=tab===7&&!muted.has(7)&&!mix[86]&&[0,1,74,75,76,83].some(i=>mix[i]>0)
+ let active=tab===7&&layerActive(7)
  let edges=$('edges'),hits=$('hits')
  edges.replaceChildren();hits.replaceChildren()
  $('loopPages').querySelector('.patternRow')?.remove()
@@ -1112,16 +1155,19 @@ function pendingProfile(kind,id,original){
   const cached=JSON.parse(draftStore(kind).getItem(key)??sessionStorage.getItem(key))
   if(!cached)return original
   if(same(cached.original,original))return {...original,...cached.controls}
-  // If only the published step bounds changed, keep unrelated draft edits.
+  // Carry unrelated edits across a published prosody update. A locally
+  // changed step range remains a pair even when only one end was edited.
   const prior=cached.original,controls=cached.controls
   if(kind==='api'&&prior?.synthesis&&controls?.synthesis&&original.synthesis){
-   const {jump,jumpMax}=original.synthesis
-   if(same({...prior,synthesis:{...prior.synthesis,jump,jumpMax}},original)){
-    const draft=controls.synthesis
-    if(draft.jump===prior.synthesis.jump&&draft.jumpMax===prior.synthesis.jumpMax)
-     return {...original,...controls,synthesis:{...draft,jump,jumpMax}}
-    return {...original,...controls}
+   const before={...prior.synthesis},after={...original.synthesis},draft={...controls.synthesis}
+   for(const keys of [['jump','jumpMax'],['questionScope'],['questionLift'],['naturalEnd'],['quietMs']]){
+    const untouched=keys.every(k=>draft[k]===prior.synthesis[k])
+    for(const k of keys)if(k in original.synthesis){
+     if(untouched)draft[k]=after[k]
+     delete before[k];delete after[k]
+    }
    }
+   if(same({...prior,synthesis:before},{...original,synthesis:after}))return {...original,...controls,synthesis:draft}
   }
  }catch{}
  return original
@@ -1166,7 +1212,7 @@ function syncHistory(){
  const option=$('profiles').selectedOptions[0]
  if(option?.dataset.label)option.textContent=option.dataset.label+(two?ui(' · taslak',' · draft'):'')
 }
-function recordControls(){
+function recordControls(placement){
  const state={...snapshot(),chosen:{...chosen},pitchBefore04}
  const slot=draftKey(...draftSlot())
  let h=histories.get(slot)
@@ -1176,9 +1222,9 @@ function recordControls(){
   // A previously open tab may already carry edits from an older build.
   if(current&&two&&!localStorage.getItem(slot))rememberControls(state)
   if(histories.size>48)histories.delete(histories.keys().next().value)
- }else if(!same(h.now,state)){
-  if(!gesture||h.gesture!==gesture){
-   h.past.push(h.now)
+ }else if(placement||!same(h.now,state)){
+  if(placement||!gesture||h.gesture!==gesture){
+   h.past.push({state:h.now,placement})
    if(h.past.length>80)h.past.shift()
   }
   h.now=state;h.gesture=gesture;h.future=[]
@@ -1191,7 +1237,9 @@ function stepEdit(redo){
  const from=redo?edits.future:edits.past
  if(!from.length)return
  const to=redo?edits.past:edits.future
- to.push(edits.now);edits.now=from.pop();edits.gesture=null
+ const {state,placement}=from.pop()
+ to.push({state:edits.now,placement});edits.now=state;edits.gesture=null
+ if(placement)setPlacement(placement,redo)
  apply({...edits.now,current,draftName,publishedId})
  rememberControls(edits.now)
  audition()
@@ -1207,8 +1255,8 @@ document.addEventListener('keydown',e=>{
  e.preventDefault()
  if(!e.repeat)stepEdit(key==='y'||e.shiftKey)
 })
-function persist(){
- recordControls()
+function persist(placement){
+ recordControls(placement)
  if(reading)return
  sessionStorage.meltBench17=JSON.stringify({...snapshot(),draftName,publishedId,otherDraft,pitchBefore04,part,tab,current,two,flow,speed,pos,zoom,left,follow,selection,page,chosen,muted:[...muted]})}
 window.addEventListener('pagehide',()=>{if(passages.length)persist()})
@@ -1238,20 +1286,20 @@ function apply(s){
  if(cfg.mode)$('legacy').textContent=ui("Eski deney açık · ","Legacy experiment active · ")+modes[cfg.mode]+ui(" · kapat"," \u00b7 close")
  seed=s.seed??4;restricted=+s.restricted||0;phones=s.phones||[]
  $('voice').value=s.voice||voices[0];if($('voice').selectedIndex<0)$('voice').selectedIndex=0
- two=!!s.two;list();panel()
+ two=!!s.two;list(true);panel()
 }
-function modify(refresh,key){
+function modify(refresh,key,placement){
  if(!refresh)demo?.refresh(key&&codec.test(key)?40:270)
  two=true;mode='b';if(refresh)panel();else summary()
- persist()
- if(loaded&&loaded.hash===JSON.stringify(payload())){clearTimeout(timer);pending=null;job++;sendMix();$('runstate').className='';$('runstate').textContent=ui("B · canlı","B · live");$('wav').disabled=$('ear').disabled=false}
+ persist(placement)
+ if(loaded&&loaded.hash===JSON.stringify(payload())){clearTimeout(timer);pending=null;job++;sendMix();$('signal').disabled=$('spectrum').disabled=false;$('runstate').className='';$('runstate').textContent=listeningTo()+ui(' · canlı',' · live');$('wav').disabled=$('ear').disabled=false}
  else request(refresh?0:270)
 }
 function payload(id=part){
  let a=mode==='a'?reference:null
  let options=a?MeltLayers.effective(a.cfg,a.mix,new Set(a.muted||[])).design:
   mode==='a'?{...base,questionScope:0,trimTail:0}:MeltLayers.effective(cfg,mix,muted).design
- const optionsText=scriptSettings()
+ const optionsText={...scriptSettings(),...directionPayload()}
  return {...(a?MeltSpeech.fields(MeltSpeech.mode(a)):speechOptions()),text:passages[id].text,dictionary:Readings.revision,paragraphEnd:!!passages[id+1]?.p,design:options,opts:[0,0,0,a?Math.max(0,voices.indexOf(a.voice)):$('voice').selectedIndex,0,-1,0,0],v14:true,trace:true,...optionsText}
 }
 function settings(){
@@ -1264,17 +1312,24 @@ function params(r=loaded,visible=true){
  let pattern=a?.seed??seed
 
  e.set({params:p,seed:pattern});e.ev=m
- let plan=makePlan(e,m,r.x,visible?selection:null,a?.restricted??restricted,new Set(a?.phones??phones),mode==='a'&&!a,{previous:r.previous,inspect:visible},visible&&loop)
+ const zones=r.zones||[]
+ const wordParams=i=>zones.find(z=>i>=z.from&&i<z.to)?.p||p
+ let plan=makePlan(e,m,r.x,visible?selection:null,a?.restricted??restricted,new Set(a?.phones??phones),mode==='a'&&!a,{
+  previous:r.previous,wordParams:zones.length?wordParams:null,inspect:visible,language:speechOptions().language,
+  wordStutters:(a?a.cfg:cfg).wordStutters,here:mode==='b'?hereMarks():null
+ },visible&&loop)
  if(visible){
+  r.eligiblePairs=plan.eligiblePairs
   gapRejects=plan.conflicts.map(i=>m[i][0])
   rejected=plan.skipped.map(q=>({...q,label:m[q.i][0]}))
   events=Object.entries(plan.reps).map(([i,b])=>{
+   e.p=wordParams(+i)
    let v=e.grain(+i,b),at=(m[i][1]+b[2]+(b[6]||0))/1000
    return {i:+i,at,odds:plan.odds[i],label:m[i][0],pair:b[1],tape:v.tape,len:v.length/24000,count:v.n,gap:v.rest/24}
   })
   rev++
  }
- return {params:p,seed:pattern,plan,loop:visible&&loop?(selection||[0,r.x.duration]):null,speed}
+ return {params:p,zones,seed:pattern,plan,loop:visible&&loop?(selection||[0,r.x.duration]):null,speed}
 }
 function packet(r,visible){
  if(!visible)r.previous=previousTime()
@@ -1291,14 +1346,19 @@ function previousTime(){
  return (last?last.at*1000:loaded.previous??-1e8)-loaded.x.duration*1000
 }
 function discardNext(){queued=null;navId++;work?.port.postMessage({ahead:null})}
-function canChain(){return playing&&flow==='next'&&!selection&&loaded&&loaded.after<passages.length}
+// Script playback wraps. One-off readings and inbox items finish and release the player.
+function followingPassage(){
+ if(loaded.after<passages.length)return loaded.after
+ return reading?null:0
+}
+function canChain(){return playing&&flow==='next'&&!selection&&loaded&&followingPassage()!==null}
 async function warm(){
- if(!canChain()||!loaded||loaded.hash!==JSON.stringify(payload())||queued||preflight)return
- let ticket=navId,id=loaded.after,req=payload(id)
+ if(!canChain()||(followingPassage()===loaded.part&&!waitEnd)||loaded.hash!==JSON.stringify(payload())||queued||preflight)return
+ let ticket=navId,id=followingPassage(),req=payload(id)
  preflight=ticket+1
  try{
   let {r}=await obtain(req,id,()=>ticket!==navId)
-  if(ticket!==navId||loaded?.after!==id||selection||flow!=='next'||r.hash!==JSON.stringify(payload(id)))return
+  if(ticket!==navId||!loaded||followingPassage()!==id||selection||flow!=='next'||r.hash!==JSON.stringify(payload(id)))return
   queued=r
   if(waitEnd&&playing)adopt(r,0,false)
   else work.port.postMessage({ahead:packet(r,false)})
@@ -1312,7 +1372,7 @@ async function warm(){
 function labelPart(){
  readStatus()
  if(loaded){
-  $('groupSpan').textContent=groupLabel()
+  refreshChapter()
   priorParts.set(loaded.after,loaded.first)
  }
  $('pieces').value=String(part);$('prev').disabled=!(loaded?.first??part);$('next').disabled=(loaded?.after??part+1)>=passages.length
@@ -1327,7 +1387,7 @@ function adopt(r,p,started){
 }
 async function setup(){
  ctx=new AudioContext({sampleRate:24000})
- await ctx.audioWorklet.addModule('/engine.js?v=29.0')
+ await ctx.audioWorklet.addModule($('engineScript').src)
  work=new AudioWorkletNode(ctx,'melt',{numberOfOutputs:4,outputChannelCount:[1,1,1,1]})
  work.connect(ctx.destination,0);work.onprocessorerror=()=>error(ui("Ses motoru durdu","Audio engine stopped"))
  work.port.onmessage=({data:[p,i,s,id,ended]})=>{
@@ -1354,12 +1414,14 @@ async function setup(){
 // remain local to each request. Cached records are never shifted in place.
 function joinTakes(takes,id,hash){
  let x=ctx.createBuffer(2,takes.reduce((n,t)=>n+t.x.length,0),ctx.sampleRate),m=[],offset=0
+ const zones=[]
  let tr={event:takes[0].tr.event,oscLimited:0,eligible:0,groups:[],steps:[],landings:[],questions:[],asides:[],vowels:[],gaps:[],boundaryPitch:[],cuts:[],joins:[],breaks:[],release:[]}
  let meta={...takes[0].m[0][11],trace:tr,render:0,phonemes:''}
  for(let src of takes){
   let t=src.tr,ms=1000*offset/ctx.sampleRate,frame=tr.f?.length||0
   if(offset){tr.joins.push(ms);meta.phonemes+='__'}
   for(let i=0;i<2;i++)x.copyToChannel(src.x.getChannelData(i),i,offset)
+  for(const z of src.zones||[])zones.push({...z,from:z.from+m.length,to:z.to+m.length,lo:z.lo+offset,hi:z.hi+offset})
   for(let [j,row] of src.m.entries()){
    let w=row.slice();w[1]+=ms;w[2]+=ms
    if(w[6]){w[6]=w[6].slice();for(let i of [0,1,3])w[6][i]+=ms;w[6][2]+=m.length-j}
@@ -1375,17 +1437,32 @@ function joinTakes(takes,id,hash){
   offset+=src.x.length
  }
  m[0][11]=meta
- return {x,m,tr,part:id,first:takes[0].part,after:takes.at(-1).part+1,hash}
+ return {x,m,tr,zones,part:id,first:takes[0].part,after:takes.at(-1).part+1,hash}
 }
 const priorParts=new Map()
 async function obtain(req,id,stale=()=>false){
  const takes=[],hash=JSON.stringify(req)
  let memo=true,seconds=0,next=id,first=id
  async function take(i){
-  let {r,memo:hit}=await obtainOne({...req,text:passages[i].text,paragraphEnd:!!passages[i+1]?.p},i)
-  memo=memo&&hit;return r
+  const {directions=[],...plain}=req
+  const query={...plain,text:passages[i].text,paragraphEnd:!!passages[i+1]?.p}
+  const {r,memo:hit}=await obtainOne(query,i)
+  memo=memo&&hit
+  const regions=[],anchor=passages[i].anchor
+  for(const edit of directions){
+   const from=Math.max(0,edit.start-anchor),to=Math.min(r.m.length,edit.end-anchor+1)
+   if(from>=to||stale())continue
+   // A dictionary change must never move a local edit onto unrelated words.
+   if(r.m.slice(from,to).some((w,j)=>w[0]!==edit.words[edit.anchors.indexOf(anchor+from+j)]))continue
+   let alt={...query,design:edit.design}
+   if(edit.fields.pitchEnd!=null&&edit.design.pitchEnd)alt.rampWords=[from,to]
+   const other=await obtainOne(alt,i)
+   memo=memo&&other.memo
+   regions.push({...edit,from,to,take:other.r})
+  }
+  return regions.length?spliceDirections(r,regions):r
  }
- if(reading||req.language==='tr'||localStorage.meltScriptEN||singlePassage){
+ if(reading||trial()||req.language==='tr'||localStorage.meltScriptEN||singlePassage){
   const src=await take(id)
   if(stale())return {}
   return {r:joinTakes([{...src,part:id}],id,hash),memo}
@@ -1393,7 +1470,7 @@ async function obtain(req,id,stale=()=>false){
  while(next<passages.length&&seconds<15){
   let src=await take(next++)
   if(stale())return {}
-  takes.push(src);seconds+=src.x.duration
+  takes.push(src);seconds+=src.originalDuration??src.x.duration
  }
  // Look ahead near the end so continuous playback never repeats the tail.
  if(next>=passages.length-3&&next<passages.length){
@@ -1401,7 +1478,7 @@ async function obtain(req,id,stale=()=>false){
   for(let i=next;i<passages.length&&remaining<15;i++){
    let src=await take(i)
    if(stale())return {}
-   tail.push(src);remaining+=src.x.duration
+   tail.push(src);remaining+=src.originalDuration??src.x.duration
   }
   if(remaining<15){takes.push(...tail);seconds+=remaining}
  }
@@ -1409,7 +1486,7 @@ async function obtain(req,id,stale=()=>false){
  while(seconds<15&&first>0){
   let src=await take(--first)
   if(stale())return {}
-  takes.unshift(src);seconds+=src.x.duration
+  takes.unshift(src);seconds+=src.originalDuration??src.x.duration
  }
  return {r:joinTakes(takes,id,hash),memo}
 }
@@ -1425,7 +1502,7 @@ async function obtainOne(req,id){
    if(reading)res=await fetchData(req)
    else try{
     const hex=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(hash)))).join('-')
-    let storage=await caches.open('melt-lab-28'),url='/lab-entry/'+hex
+    let storage=await caches.open('melt-lab-31.2'),url='/lab-entry/'+hex
     res=await storage.match(url)
     if(!res)res=await fetchData(req,storage,url);else memo=true
    }catch(ex){if(ex.sent)throw ex;res=await fetchData(req)}
@@ -1443,9 +1520,9 @@ function mark(i){
  let box=$('phrase');box.children[highlight]?.classList.remove('on');let el=box.children[i];highlight=i
  if(!el)return
  el.classList.add('on')
- if(!box.matches(':hover')){
-  let x=el.getBoundingClientRect().left-box.getBoundingClientRect().left
-  if(x<4||x+el.offsetWidth>box.clientWidth*.9)box.scrollLeft+=x-box.clientWidth*.34
+ if(!box.hidden&&!box.matches(':hover')&&!drag){
+  const r=el.getBoundingClientRect(),area=box.getBoundingClientRect()
+  if(r.top<area.top||r.bottom>area.bottom)box.scrollTop+=r.top-area.top-6
  }
 }
 function stopReading(){
@@ -1454,9 +1531,9 @@ function stopReading(){
  else if(loaded){sendMix();seek(0)}
 }
 $('halt').onclick=()=>{Inbox.disable();stopReading()}
-function pause(){const active=playing;playing=false;if(active)Inbox.hold();work?.port.postMessage({running:false});$('play').textContent=ui("▶ Dinle","▶ Play")}
+function pause(){playOnDirection=false;const active=playing;playing=false;refreshLine();if(active)Inbox.hold();work?.port.postMessage({running:false});$('play').textContent=ui("▶ Dinle","▶ Play")}
 function play(){
- ctx.resume();demo?.stop();stopVowels();playing=true;Inbox.resumed();$('play').textContent=ui("Ⅱ Duraklat","Ⅱ Pause")
+ ctx.resume();demo?.stop();stopVowels();playing=true;refreshLine();Inbox.resumed();$('play').textContent=ui("Ⅱ Duraklat","Ⅱ Pause")
  if(loaded){
   if(waitEnd&&queued)adopt(queued,0,false)
   else if(!waitEnd)work.port.postMessage({running:true})
@@ -1474,14 +1551,18 @@ function seek(t){
 function updateWords(){
  refreshPairs()
  let box=$('phrase')
- box.replaceChildren(...loaded.m.map(([name,a,b],i)=>{
+ box.scrollTop=0;box.replaceChildren(...loaded.m.map(([name,a,b],i)=>{
   let q=button(name,e=>{
+   if(consumeWordClick(e))return
    if(e.shiftKey){Readings.open(name);return}
    seek(Math.max(0,a/1000-.12))
       if(!playing)play()
   })
-  q.title=ui('Shift + tık · Telaffuz','Shift + click · Pronunciation')+' · '+loaded.m[i][10]+' · '+Math.round(b-a)+' ms'
-  q.dataset.original=q.title
+  q.oncontextmenu=e=>{
+   if(mode==='b'&&loaded?.m[i]?.[12]?.[3]?.length){e.preventDefault();openStutter(i)}
+  }
+  q.title=ui('Sürükle · Döngü  /  Sağ tık · Takılma  /  Shift + tık · Telaffuz','Drag to loop  /  Right-click to stutter  /  Shift + click to pronounce')+' · '+loaded.m[i][10]+' · '+Math.round(b-a)+' ms'
+  q.dataset.word=i;q.dataset.original=q.title
   return q
  }))
  paintWords();highlight=-1;mark(Math.max(0,loaded.m.findLastIndex(m=>m[1]<=pos*1000)))
@@ -1490,6 +1571,9 @@ function paintWords(){
  let hits=new Map(events.map(e=>[e.i,e]))
  Array.from($('phrase').children).forEach((b,i)=>{
   b.classList.toggle('target',hits.has(i))
+  const m=loaded?.m[i]
+  b.classList.toggle('directed',!!loaded?.zones?.some(z=>i>=z.from&&i<z.to))
+  b.classList.toggle('placed',mode==='b'&&!!m&&!!(hereMarks()?.has(m[14])||cfg.wordStutters?.some(r=>r.word===tokenOf(m))))
   b.title=hits.has(i)?explainHit(hits.get(i))+'\n'+b.dataset.original:b.dataset.original
  })
 }
@@ -1562,18 +1646,136 @@ function refreshPairs(){
  }
  root.append(box)
 }
+// One-off direction belongs to the open script and voice in this tab.
+// No script text, word position or one-off mark enters a character export.
+const placements=new WeakMap()
+function hereMarks(create=false){
+ const slot=draftKey(...draftSlot())
+ if(create&&!placements.has(passages))placements.set(passages,new Map())
+ const slots=placements.get(passages)
+ if(create&&!slots.has(slot))slots.set(slot,new Map())
+ return slots?.get(slot)
+}
+const tokenOf=m=>MeltLayers.stutterWord(m[0],speechOptions().language)
+const spansOf=m=>m?.[12]?.[3]||[]
+function setPlacement({slot,anchor,before,after},forward){
+ const item=forward?after:before
+ if(item)slot.set(anchor,item);else slot.delete(anchor)
+}
+function updateRule(word,replacement){
+ const rules=(cfg.wordStutters||[]).filter(r=>r.word!==word)
+ if(replacement)rules.push(replacement)
+ if(rules.length)cfg.wordStutters=rules
+ else delete cfg.wordStutters
+}
+function showWordRules(){
+ const box=foldLoop(ui('Kelime kuralları','Word rules')+' · '+cfg.wordStutters.length,'rules')
+ for(const rule of cfg.wordStutters){
+  const row=node('div','','space wordRule')
+  const label=node('label',rule.word+' · '+ui('Hece ','Syllable ')+(rule.syllable+1))
+  const chance=node('input',''),pct=node('output',rule.chance+'%')
+  chance.type='range';chance.min=0;chance.max=100;chance.value=rule.chance
+  chance.setAttribute('aria-label',rule.word+' · '+ui('Olasılık','Chance'))
+  chance.oninput=()=>{
+   cfg.wordStutters=cfg.wordStutters.map(r=>r.word===rule.word?{...r,chance:+chance.value}:r)
+   paintRange(chance);pct.textContent=chance.value+'%';modify(false,'p86')
+  }
+  paintRange(chance)
+  const remove=button(ui('Kaldır','Remove'),()=>{updateRule(rule.word);modify(true)})
+  remove.setAttribute('aria-label',remove.textContent+' '+rule.word)
+  row.append(label,chance,pct,remove);box.append(row)
+ }
+}
+$('direct').onclick=openDirection
+$('wordStutter').onclick=()=>openStutter()
+function openStutter(index){
+ if(!loaded||mode!=='b'||loaded.hash!==JSON.stringify(payload()))return
+ const src=loaded
+ // Prefer overlap with a dragged selection. A stationary cursor just picks a word.
+ const overlap=(a,b)=>Math.max(0,Math.min(b,selection[1]*1000)-Math.max(a,selection[0]*1000))
+ const best=weights=>weights.indexOf(Math.max(...weights))
+ const fromSelection=index==null&&selection
+ const i=index??(selection?best(src.m.map(m=>overlap(m[1],m[2]))):Math.max(0,highlight))
+ const m=src.m[i],spans=spansOf(m)
+ if(!spans.some(v=>v[2]>0)){$('err').textContent=ui('Bu kelimenin hece süreleri yok.','No syllable timing for this word.');return}
+ const word=tokenOf(m),anchor=m[14],slot=hereMarks(true)
+ const here=slot.get(anchor),rule=cfg.wordStutters?.find(r=>r.word===word)
+ const dialog=$('syllableDialog')
+ const wasPlaying=playing
+ pause()
+ const header=node('div','','space'),title=node('h2',ui('Takılma','Stutter')+' · '+m[0])
+ title.id='stutterTitle'
+ header.append(title,button(ui('Kapat','Close'),()=>dialog.close()))
+ const syllables=node('div','','row syllableChips'),scope=node('div','','row stutterScope')
+ const one=button(ui('Yalnız burada','Here only'),()=>choose(false))
+ const every=button(ui('Her “','Every “')+word+'”',()=>choose(true))
+ scope.append(one,every)
+ const probability=node('label','','row stutterChance')
+ const slider=node('input',''),pct=node('output','')
+ slider.type='range';slider.min=0;slider.max=100
+ slider.oninput=()=>{pct.textContent=slider.value+'%';paintRange(slider)}
+ probability.append(ui('Olasılık','Chance'),slider,pct)
+ const note=node('p',''),notice=node('small',''),actions=node('div','','row stutterActions')
+ const remove=button(ui('Kaldır','Remove'),()=>finish(true))
+ const enable=muted.has(7)||mix[86]
+ const apply=button(enable?ui('Takılmayı aç ve dinle','Enable stutter & hear'):ui('Uygula ve dinle','Apply & hear'),()=>finish(false),'primary')
+ actions.append(remove,apply)
+ const selected=fromSelection?best(spans.map(([,a,b])=>overlap(m[1]+a,m[1]+a+b))):-1
+ let everyWord=false,syllable=0,applied=false
+ function pick(j){
+  syllable=j
+  for(const [k,chip] of [...syllables.children].entries())chip.setAttribute('aria-pressed',String(k===j))
+ }
+ for(const [j,[name,,ms]] of spans.entries()){
+  const chip=button('/'+name+'/',()=>pick(j))
+  chip.disabled=ms<=0;chip.append(node('small',ms+' ms'));syllables.append(chip)
+ }
+ function choose(all){
+  everyWord=all
+  const current=all?rule:here
+  one.setAttribute('aria-pressed',String(!all));every.setAttribute('aria-pressed',String(all))
+  probability.hidden=!all;remove.hidden=!current
+  slider.value=rule?.chance??100;slider.oninput()
+  const j=selected>=0?selected:(current?.syllable??syllable)
+  pick(spans[j]?.[2]>0?j:spans.findIndex(v=>v[2]>0))
+  note.textContent=all?
+   ui('Bu kelimenin her geçişinde ayrı bir çekiliş. Sese eklemek için profili kaydet.','One draw per occurrence. Save the voice to use this rule in other texts.'):
+   ui('Yalnızca bu geçiş. WAV’a eklenir. Metni değiştirince veya yenileyince silinir.','Only this occurrence. Included in the WAV. Editing the text or reloading clears the mark.')
+  const ok=MeltLayers.validWordStutters([{word,syllable:0,chance:100}],speechOptions().language)
+  apply.disabled=all&&(!ok||(!rule&&cfg.wordStutters?.length>=32))
+  notice.textContent=apply.disabled?ui('Geçerli bir kelime ve en fazla 32 kural gerekli.','Choose a complete word. Limit of 32 rules.'):
+   all&&here?ui('Buradaki işaret de kelime kuralına dönüşür.','This also replaces the local mark with the rule.'):
+   enable?ui('Takılma katmanı bu ses için açılacak.','This turns on the Stutter layer for this voice.'):
+   ui('Süre, tekrar ve efektler Takılma katmanından gelir. Elle seçilen heceler önceliklidir.','Uses Stutter timing and effects. Takes priority over automatic repeats.')
+ }
+ function finish(deleting){
+  if(src!==loaded||slot!==hereMarks()){dialog.close();return}
+  applied=true;dialog.close()
+  const item=deleting?null:{word,syllable,chance:everyWord?+slider.value:100}
+  if(everyWord)updateRule(word,item)
+  const placement=(!everyWord||here&&item)?{slot,anchor,before:here,after:everyWord?null:item}:null
+  if(placement)setPlacement(placement,true)
+  if(item){mix[86]=0;muted.delete(7)}
+  selection=null;loop=flow==='repeat';discardNext()
+  modify(true,null,placement)
+  seek(Math.max(0,m[1]/1000-.28));play()
+ }
+ dialog.onclose=()=>{if(!applied&&wasPlaying&&loaded===src)play()}
+ dialog.replaceChildren(header,node('small',ui('Hece seç','Pick a syllable')),syllables,scope,probability,note,notice,actions)
+ choose(!!rule&&!here)
+ dialog.showModal()
+}
 function loopFields(){
  let p=mix,box=$('fields')
- let active=[0,1,74,75,76,83].some(i=>p[i]>0)
+ let active=hasRepeatChance()
  const styleIdx=p[86]||!active?-1:p[84]===100?p[85]?0:3:p[84]===0?1:2
  const kind=node('div','','oscButtons')
  for(let [idx,label] of [[0,ui("Ünlüde teyp","Vowel tape")],[1,ui("Hece tekrarı","Syllable repeat")],[3,ui("Ses çiftinde teyp","Sound pair tape")]]){
   let b=button(label,()=>{
-   let prior=layerValues(7)
+   muted.delete(7)
    if(!active)for(let [k,v] of Object.entries(groups[7][3][idx][1]))set(k,v)
    p[84]=idx===1?0:100;p[85]=idx===0?1:0;p[86]=0
    modify(true)
-   undoable(ui("Takılma türü","Repeat type"),()=>{putLayer(7,prior);modify(true)})
   },styleIdx===idx?'on':'')
   b.title=active?ui("Hangi kelimelerin seçildiğini ve süreleri korur.","Keep the selected words and durations."):ui("İlk deneme için bu türe uygun başlangıç değerlerini açar.","Apply starting settings for this type.")
   kind.append(b)
@@ -1587,15 +1789,16 @@ function loopFields(){
   ui("Seçilen iki sesin birleştiği yerde döner, sonra kaldığı yerden devam eder.","Loop around the selected sound transition and resume.")
  ][styleIdx]
  let add=(el,k)=>el.append(makeField(groups[7][4].find(r=>r[0]===k)))
- for(let k of ['p87','p49','p4','p91'])add(box,k)
+ for(let k of ['p87','p49','p36','p4','p91'])add(box,k)
  let note=node('small','','rarity');note.id='rarity';box.append(note)
+ if(cfg.wordStutters?.length)showWordRules()
  let where=foldLoop(ui("Aday sesler","Candidate sounds"),'where')
  for(let k of ['p0','p1','p74','p75','p76','p83'])add(where,k)
  const filter=node('div','','pairFilter')
  filter.id='pairFilter';where.append(filter)
  refreshPairs()
  let rounds=foldLoop(ui("Tur arası boşluk ve seviye","Loop gap and level"),'rounds')
- for(let k of ['p36','p50','p51','p47'])add(rounds,k)
+ for(let k of ['p50','p51','p47'])add(rounds,k)
  let source=foldLoop(ui("Ses ve efektler","Sound and effects"),'source')
  for(let k of ['p84','p85'])add(source,k)
  sourceFields(false,source)
@@ -1612,7 +1815,7 @@ function rarityNote(){
  let data=[]
  for(let m of loaded?.m||[]){
   let z=repeatZipf(m)
-  if(!z||muted.has(7)||mix[86])continue
+  if(!z||muted.has(7)||mix[86]||hereMarks()?.has(m[14])||cfg.wordStutters?.some(r=>r.word===tokenOf(m)))continue
   for(let [g] of pairs(m)){
    let q=mix[[0,0,1,74,75,76,83][g]]/100
    if(q>0&&q<1)data.push({z,name:m[0]+(m[12][0]===0?' ∅':''),q,v:repeatChance(m,mix,g)})
@@ -1659,7 +1862,7 @@ function articulationButtons(box){
   })].join('\n')
   grid.append(b)
  }
- box.append(grid,node('small',ui('Hız · ünlü süresi. Farklı kaydet yeni bir düğme ekler.','Speed · vowel length. Save as adds a new button.'),'recipeTip'))
+ box.append(grid,node('small',ui('Hız · ünlü süresi. Önayarı kaydet yeni bir düğme ekler.','Speed · vowel length. Save preset adds a new button.'),'recipeTip'))
 }
 function renderRecipes(examples){
  let box=$('choices'),label=$('recipeLabel')
@@ -1688,7 +1891,6 @@ function renderRecipes(examples){
    if(reset)neutral(index)
    for(let [k,v] of Object.entries(values))set(k,k==='p91'?before.p91:v)
    modify(true)
-   undoable(name,()=>{putLayer(index,before);modify(true)})
   })
   b.onmouseenter=b.onfocus=()=>{tip.textContent=desc();b.title=tip.textContent}
   box.append(b)
@@ -1699,6 +1901,7 @@ function renderRecipes(examples){
 function explainHit(e){
  const o=e.odds
  if(!o)return describeHit(e)
+ if(o.pin)return describeHit(e)+'\n'+(o.here?ui('Yalnız burada','Here only'):ui('Kelime kuralı','Word rule')+' · '+o.chance+'%')
  const pct=p=>(100*p).toFixed(1)+'%'
  const z=o.unknown?ui('sözlük dışı','unlisted'):o.zipf?.toFixed(2)??'—'
  return [describeHit(e),ui('Kelime · aday olma ','Word · eligible ')+pct(o.word)+' → '+pct(o.wordAdjusted)+ui(' (elemeden önce)',' (before filters)'),
@@ -1749,7 +1952,7 @@ function report(){
    high-low<.1?ui("Hedef burada sabit. İki farklı tonun birleştiği yeri dinle.","The target is flat here. Compare two different notes."):
    cfg.carry&&cfg.inertia?ui("Bu aralıkta geçiş değişmedi. Farklı bir kelime sınırını dene.","No change in this transition. Try another range."):
    ui("Geçiş süresini ve önceki tonu birlikte artırmayı dene.","Raise transition time and carry to hear a difference.")
-  info.textContent=mode==='a'?ui("Kaynak çalıyor. Hareketi B ile dinle.","Source playing. Switch to B for motion."):muted.has(1)?ui("Hareket kapalı. Ayarların saklı.","Motion is off. Settings are retained."):!valid?note:max<.01?region+ui(" · perde değişmedi. "," · pitch unchanged. ")+hint:region+ui(" · en az yarım ses değişen bölüm %"," · portion shifted by at least a semitone ")+(100*changed/valid).toFixed(1).replace('.',',')+ui(" · en büyük fark "," · largest difference ")+max.toFixed(2).replace('.',',')+ui(" yarım ses."," semitones.")
+  info.textContent=mode==='a'?ui("Hareketi duymak için tasarımına dön.","Switch to My version for motion."):muted.has(1)?ui("Hareket kapalı. Ayarların saklı.","Motion is off. Settings are retained."):!valid?note:max<.01?region+ui(" · perde değişmedi. "," · pitch unchanged. ")+hint:region+ui(" · en az yarım ses değişen bölüm %"," · portion shifted by at least a semitone ")+(100*changed/valid).toFixed(1).replace('.',',')+ui(" · en büyük fark "," · largest difference ")+max.toFixed(2).replace('.',',')+ui(" yarım ses."," semitones.")
   info.classList.toggle('changed',changed>0&&mode==='b'&&!muted.has(1))
  }
  if(tab===3){
@@ -1766,13 +1969,17 @@ function report(){
   const count=loaded.tr.vowels?.filter(e=>e[2]!=='vowel').length||0
   if(count)note+=ui(' · bağlama göre ',' · contextual vowels ')+count
  }
- if(tab===4)note=$('voice').value+ui(" ritmi · "," rhythm \u00b7 ")+cfg.weights.filter(Boolean).length+ui(" tını kaynağı"," timbre sources")
+ if(tab===4)note=$('voice').value+ui(' ritmi · ',' rhythm · ')+mixLabel(cfg.weights)
  if(tab===5||tab===6)note=settings()[11]===0?ui("Makine payı sıfır. Bu kanal kapalı.","Machine mix is zero. This channel is silent."):cfg.breath===100?ui("Hava kaynağı açık · perde hedefi taşıyıcıya uygulanmaz.","Air source active · pitch target retained"):ui('Makine kanalını %'+settings()[11]+' oranında duyuyorsun.','Machine mix · '+settings()[11]+'%')
  if(tab===5&&T.vowelTail)note+=' · '+ui('Ünlü → kuyruk ','Core → tail ')+T.vowelTail[1]+' → '+T.vowelTail[2]+' ms'
  if(tab===7){
   let hit=events.find(e=>e.at>=pos+.05)||events[0]
-  note=hit?describeHit(hit):ui("Bu pasajda tekrar seçilmedi.","No repeats selected in this passage.")
-  if(hit)focus=hit.at
+  if(hit){note=describeHit(hit);focus=hit.at}
+  else if(!stutterActive())note=ui('Tekrar kapalı. Bir tekrar türü seç.', 'Repeats are off. Choose a repeat type.')
+  else if(cfg.wordStutters?.length&&!loaded.eligiblePairs)note=ui('Bu pasajda kelime kuralı tetiklenmedi.','No word rule fired on this passage.')
+  else if(!loaded.eligiblePairs)note=ui('Uygun ses çifti yok. Aday sesler altındaki ? düğmesiyle örnek dinle.', 'No matching sounds. Try a ? example under Candidate sounds.')
+  else if(rejected.length||gapRejects.length)note=ui('Adaylar elendi. Aralığı ve ünlü ayarlarını kontrol et.', 'Candidates were skipped. Check the minimum gap and vowel settings.')
+  else note=ui('Bu yorumda tekrar çıkmadı. Yeni yorum ile tekrar dene.', 'No repeat this time. Try New take.')
  }
  if(tab===8)note=ui("Dinleme hızı WAV’a yansımaz.","Playback speed does not affect WAV.")
  if(tab===0&&cfg.scope===5)note=(T.steps||[]).length+' / '+(T.eligible??0)+ui(" uygun kelimede basamak · "," eligible words stepped · ")+note
@@ -1785,7 +1992,7 @@ function report(){
  if(tab===1)note=$('motionInfo').textContent
  if(tab===5&&!settings()[11]&&events.length&&settings()[41]&&settings()[56]===1)note=ui("Ana karışımda makine yok. Takılma katmanında kuru tekrarlar makine kanalından geliyor.","Machine channel muted in the main mix. Dry repeats use the machine channel.")
  if(tab===8)note=ui("Canlı çıkış · dinleme hızı WAV’a yansımaz.","Live output · playback speed does not affect WAV.")
- $('report').textContent=mode==='a'?'A · '+(reference?$('reference').selectedOptions[0].textContent:ui("Kaynak","Source"))+ui(" dinleniyor. Kontroller B tasarımını gösteriyor."," playing. Controls edit B."):muted.has(tab)?(tab===5&&settings()[41]&&settings()[56]===1&&events.length?note:groups[tab][0]+ui(" dinlemede kapalı. Değerler korunuyor."," muted. Settings are retained.")):note
+ $('report').textContent=mode==='a'?referenceName()+ui(' dinleniyor. Ayarlar tasarımını değiştirir.',' selected. Controls edit your version.'):muted.has(tab)?(tab===5&&settings()[41]&&settings()[56]===1&&events.length?note:groups[tab][0]+ui(" dinlemede kapalı. Değerler korunuyor."," muted. Settings are retained.")):note
  $('motionInfo').hidden=true
  $('ear').hidden=focus===null||muted.has(tab)||mode==='a'
  $('ear').textContent=tab===1?ui("En büyük farkı dinle","Hear biggest change"):tab===7?ui("Tekrarı dinle","Hear repeat"):tab===0?(T.preLimit?ui('Tepeyi dinle','Hear peak'):ui('İnişi dinle','Hear drop')):ui("Farkı dinle","Hear difference")
@@ -1825,10 +2032,12 @@ async function drain(){
   finally{clearTimeout(slow)}
   const {r,memo}=result
   if(token!==job)continue
-  await init;install(r);$('ear').disabled=false;$('wav').disabled=false
-  $('runstate').className='';$('runstate').textContent=(mode==='a'?'A':'B')+' · '+(memo?ui("önbellek","cache"):r.m[0][11].render+' ms')
+  await init;install(r)
+  if(playOnDirection){playOnDirection=false;play()}
+  $('ear').disabled=false;$('wav').disabled=false
+  $('runstate').className='';$('runstate').textContent=listeningTo()+' · '+(memo?ui("önbellek","cache"):r.m[0][11].render+' ms')
  }
- }catch(ex){if(!pending){if(!loaded)pause();error(ex.message)}}
+ }catch(ex){if(!pending){playOnDirection=false;if(!loaded)pause();error(ex.message)}}
  finally{rendering=false;if(pending)drain()}
 }
 async function fetchData(req,storage,url){
@@ -1866,6 +2075,11 @@ function showPlot(){
  paintRange($('pan'))
  $('follow').classList.toggle('on',follow);$('follow').setAttribute('aria-pressed',String(follow))
  $('view').textContent=clock(left)+' – '+clock(left+span)
+ if($('analysisPanel').hidden){
+  compactWave(g,x,w,h,X,span)
+  $('time').textContent=clock(pos)+' / '+clock(d)
+  return
+ }
  let high=Math.max(350,Math.ceil(Math.max(...T.base,...T.f,...T.osc)/50)*50)
  let levels=lines.has('level'),waveOn=lines.has('wave')
  let floor=1-(levels ? .18 : 0)-(waveOn ? .23 : 0)
@@ -1989,7 +2203,7 @@ let prevFrame=''
 function frame(){
  if(tab===5&&playing)showPitch()
  let key=[rev,zoom,left,follow,loaded?.part,tab,pos,selection,drag?.to,canvas.clientWidth,canvas.clientHeight,mode,mix[11]].join('|')
- if(key!==prevFrame){showPlot();prevFrame=key}
+ if(key!==prevFrame){showPlot();paintTimeline();prevFrame=key}
  requestAnimationFrame(frame)
 }
 function maxZoom(){return loaded?Math.max(1,Math.min(40,loaded.x.duration/.28)):1}
@@ -2012,7 +2226,7 @@ $('pan').oninput=()=>{if(loaded){follow=false;left=$('pan').value/1000*loaded.x.
 const ratio=e=>limit((e.clientX-canvas.getBoundingClientRect().left)/canvas.clientWidth,0,1)
 const at=e=>left+ratio(e)*loaded.x.duration/zoom
 canvas.addEventListener('wheel',e=>{
- if(!loaded)return
+ if(!loaded||$('analysisPanel').hidden)return
  e.preventDefault()
  if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)){
   follow=false;left+=(e.deltaX||e.deltaY)*loaded.x.duration/zoom/canvas.clientWidth
@@ -2023,12 +2237,14 @@ canvas.addEventListener('wheel',e=>{
 },{passive:false})
 canvas.onpointerdown=e=>{
  if(!loaded)return
- canvas.setPointerCapture(e.pointerId);drag={from:at(e),to:at(e)}
+ canvas.setPointerCapture(e.pointerId);drag={from:at(e),to:at(e),canvas:true}
 }
 canvas.onpointermove=e=>{
  if(!loaded)return
+ if(drag?.canvas)drag.to=at(e)
+ if($('analysisPanel').hidden)return
  let t=at(e),k=Math.round(t*80),T=loaded.tr,u=$('probe')
- if(drag)drag.to=t
+
  let hz=x=>x?.[k]>(x===T.osc?0:55)?Math.round(x[k]):'–'
  let j=0,i=T.ticks.findIndex(v=>(j+=v)>t*40)
  let ph=loaded.m[0][11].phonemes[i-1]||' '
@@ -2038,12 +2254,12 @@ canvas.onpointermove=e=>{
  u.style.left=limit(ratio(e)*canvas.clientWidth+10,5,canvas.clientWidth-u.offsetWidth-5)+'px'
 }
 canvas.onpointerleave=()=>{$('probe').hidden=true}
-canvas.onpointercancel=()=>{drag=null}
+canvas.onpointercancel=()=>{if(drag?.canvas)drag=null}
 canvas.onpointerup=e=>{
- if(!drag||!loaded)return
+ if(!drag?.canvas||!loaded)return
  let [a,b]=[drag.from,at(e)].sort((a,b)=>a-b);drag=null
- if(b-a>=.055){selection=[a,b];syncFlow()}
- seek(a);if(!playing)play()
+ if(b-a>=.055)commitLoop(a,b)
+ else{seek(a);if(!playing)play()}
 }
 canvas.ondblclick=()=>{selection=null;syncFlow()}
 $('play').onclick=()=>playing?pause():play()
@@ -2055,14 +2271,14 @@ function syncFlow(){
  discardNext();sendMix();persist();summary()
 }
 $('loop').onclick=()=>{selection=null;syncFlow()}
-$('flow').onchange=()=>{flow=$('flow').value;selection=null;syncFlow()}
 $('speed').onchange=()=>{speed=+$('speed').value;work?.port.postMessage({speed});persist()}
 document.addEventListener('keydown',e=>{
- if(e.code==='Space'&&!document.querySelector('dialog[open]')&&!['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)){e.preventDefault();if(!e.repeat)$('play').click()}
+ if(e.code==='Space'&&!e.target.closest('#flow')&&!document.querySelector('dialog[open]')&&!['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)){e.preventDefault();if(!e.repeat)$('play').click()}
 })
 for(let id of ['a','b'])$(id).onclick=()=>{
  compare(id)
 }
+// Only operations outside the per-character edit history get a separate recovery action.
 function undoable(label,action){
  let b=$('undo')
  b.hidden=false;b.textContent=label+ui(" · geri al"," · undo")
@@ -2094,7 +2310,7 @@ function layerBank(i){
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 let chosen={},namingLayer=null
-function extraKeys(i){return ({0:['pitchEnd'],3:['wordTime','phoneClock'],4:['rhythmPrint','rhythmAmount','identityEnd'],8:['levelEnd']})[i]||[]}
+function extraKeys(i){return ({0:['pitchEnd'],3:['wordTime','phoneClock'],4:['rhythmPrint','rhythmAmount','identityEnd'],7:['wordStutters'],8:['levelEnd']})[i]||[]}
 function layerValues(i,s){
  let src=s?unpack(s):{cfg,mix}
  let v=Object.fromEntries(keyset(i).map(k=>[k,codec.test(k)?src.mix[+k.slice(1)]:src.cfg[k]]))
@@ -2156,7 +2372,7 @@ function syncLayer(){
   }
  }
  $('layerUpdate').hidden=tab===3||!changed;$('layerRevert').hidden=!changed
- $('layerNew').textContent=item||tab===3?ui("Farklı kaydet","Save as"):ui("Katmanı kaydet","Save layer")
+ $('layerNew').textContent=ui('Önayarı kaydet','Save preset')
  $('layerUpdate').title=item?'“'+item.name+ui("” üzerine yaz","” · overwrite"):''
  $('layerNew').title=ui("Sadece ","Save only ")+groups[tab][0]+ui(" değerlerini sakla. Dinleme anahtarları kayda dahil olmaz."," values. Playback state is excluded.")
 }
@@ -2167,13 +2383,10 @@ function refreshLayer(){
 function loadLayer(name){
  let i=tab,item=layerOptions(i).find(e=>e.name===name)
  if(!item){syncLayer();return}
- let prior=layerValues(i),selection=chosen[i]
+ let prior=layerValues(i)
  chosen[i]=name
  if(same(prior,item.value)){syncLayer();persist();return}
  putLayer(i,item.value);refreshLayer()
- undoable(groups[i][0]+ui(" yüklendi"," loaded"),()=>{
-  putLayer(i,prior);chosen[i]=selection;refreshLayer()
- })
 }
 function refreshPresets(){
  if(tab===3)renderRecipes([])
@@ -2211,22 +2424,16 @@ window.addEventListener('storage',e=>{if(e.key===layerKey(tab))refreshPresets()}
 function restoreSaved(layer){
  let saved=savedDesign()
  if(!saved)return
- let prior=captureDraft()
- function replace(s){
-  mode='b'
-  if(layer==null)apply(s)
-  else{
-   if(layer===4&&MeltSpeech.mode(s)!==speechKey)displayModel(MeltSpeech.mode(s))
-   putLayer(layer,layerValues(layer,s))
-   if(s.muted?.includes(layer))muted.add(layer);else muted.delete(layer)
-   chosen[layer]=s.chosen?.[layer]
-
-   panel()
-  }
-  persist();request(0)
+ mode='b'
+ if(layer==null)apply({...saved,current,draftName,publishedId})
+ else{
+  if(layer===4&&MeltSpeech.mode(saved)!==speechKey)displayModel(MeltSpeech.mode(saved))
+  putLayer(layer,layerValues(layer,saved))
+  if(saved.muted?.includes(layer))muted.add(layer);else muted.delete(layer)
+  chosen[layer]=saved.chosen?.[layer]
+  panel()
  }
- replace({...saved,current,draftName,publishedId})
- undoable(layer==null?ui("Profil","Profile"):groups[layer][0],()=>replace(prior))
+ persist();request(0)
 }
 $('clear').onclick=()=>restoreSaved(tab)
 $('reset').onclick=()=>restoreSaved(null)
@@ -2249,14 +2456,17 @@ $('profiles').onchange=()=>{
  if(prior.two)undoable(ui("Önceki taslak","Previous draft"),()=>showDraft(prior))
  persist();request(0)
 }
-function switchPart(i){
+function switchPart(i,delay=0){
  if(i<0||i>=passages.length)return
+ playOnDirection=false
  part=i;readStatus();events=[];selection=drag=null;loop=flow==='repeat';pos=left=0;zoom=1;follow=true;waitEnd=false;loaded=null;work?.port.postMessage({running:false})
  $('pieces').value=String(part);$('prev').disabled=!part;$('next').disabled=part===passages.length-1
- $('groupSpan').textContent='';$('phrase').textContent=passages[part].text;$('report').textContent='';$('time').textContent='…'
- summary();persist();request(0)
+ $('phrase').textContent=passages[part].text;$('report').textContent='';$('time').textContent='…'
+ summary();persist();request(delay)
 }
 $('pieces').onchange=()=>switchPart(+$('pieces').value)
+$('pieces').onclick=e=>{if(e.target.tagName==='OPTION')$('scriptMenu').open=false}
+$('pieces').onkeydown=e=>{if(e.key==='Enter')$('scriptMenu').open=false}
 $('prev').onclick=()=>{let i=loaded?.first??part;switchPart(priorParts.get(i)??i-1)}
 $('next').onclick=()=>switchPart(loaded?.after??part+1)
 let renameFrom=null
@@ -2298,7 +2508,7 @@ function moveProfile(from,to,expected){
 }
 function writeProfile(name){
  let profiles=JSON.parse(localStorage.land8||'{}')
- if(name===current&&current&&!Object.hasOwn(profiles,name)){error(ui('Kayıt yeniden adlandırılmış. Farklı kaydet.','Profile renamed. Use Save as.'));return}
+ if(name===current&&current&&!Object.hasOwn(profiles,name)){error(ui('Adı değişmiş. Kopya oluştur.','Profile renamed. Use Save a copy.'));return}
  let previous=profiles[name],value=snapshot()
  profiles[name]=value
  try{localStorage.land8=JSON.stringify(profiles)}catch(e){error(ui("Kayıt yazılamadı · ","Save failed · ")+e.message);return}
@@ -2338,6 +2548,7 @@ $('saveform').onsubmit=e=>{
  }
  writeProfile(name)
 }
+$('resNote').onclick=()=>chooseStage(6)
 installControls()
 $('vowel').onclick=()=>{pause();demo?.stop();$('aidState').textContent='';$('aid').showModal()}
 $('close').onclick=()=>$('aid').close()
@@ -2366,7 +2577,8 @@ async function renderOutput(){
 }
 $('wav').onclick=async()=>{
  $('wav').disabled=true
- const label=groupLabel()+'-'+mode
+ const name=(mode==='a'?referenceName():current||draftName||$('voice').value).replace(/[^\p{L}\p{N}]+/gu,'-').slice(0,50)
+ const label=name+'-'+groupLabel()+'-'+(mode==='a'?'reference':'design')
  try{
   let link=node('a','');link.href=URL.createObjectURL(await renderOutput())
   link.download='MELT-'+label+'.wav';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
@@ -2375,7 +2587,7 @@ $('wav').onclick=async()=>{
 }
 $('spectrum').onclick=async()=>{
  pause()
- const label=(mode==='a'?('A · '+(reference?$('reference').selectedOptions[0].textContent:ui("Kaynak","Source"))):('B · '+(current||ui("Tasarım","Design"))))+'  /  '+groupLabel()+(selection?ui("  /  seçim","  /  selection"):'')
+ const label=listeningTo()+'  /  '+groupLabel()+(selection?ui("  /  seçim","  /  selection"):'')
  await inspectOutput(renderOutput,label)
 }
 async function readOffer(){
@@ -2435,6 +2647,7 @@ function startOffer(next){
  }else modify(true)
 }
 async function boot(){
+ installWorkspace()
  $('voice').replaceChildren(...voices.map(s=>new Option(s,s)))
  init=setup();await MeltSpeech.init()
  english=MeltSpeech.library.en
@@ -2467,6 +2680,11 @@ async function boot(){
   const draft=installedDraft(s.publishedId)
   if(!s.two||draft.two)s={...s,...draft,two:!!draft.two}
  }
+ if(!localStorage.meltIsolate&&!MeltSpeech.library.personalText&&!localStorage.meltScriptEN){
+  singlePassage=true;$('groupSpan').setAttribute('aria-pressed','true')
+  $('groupSpan').title=ui('Pasajları birleştir','Group adjacent passages')
+ }
+ const fresh=!Object.keys(s).length&&!query.has('part')&&!localStorage.meltScriptEN&&!MeltSpeech.library.personalText
  if(!Object.keys(s).length&&installed()[defaultVoice])s=installedDraft(defaultVoice)
  if(!handoff&&query.has('voice')){
   let id=query.get('voice')
@@ -2484,13 +2702,16 @@ async function boot(){
   }catch(e){readError=e.message}
  }
  otherDraft=s.otherDraft||null
- tab=s.tab??4;page=s.page||0;flow=s.flow||'repeat';speed=s.speed||1;rehydrate=s;apply(s)
+ if(fresh&&!reading&&s.language!=='tr'){
+  s.part=0
+ }
+ tab=s.tab??(fresh&&s.engine!=='glados'?5:4);page=s.page||0;flow=reading?'next':preferredFlow();speed=s.speed||1;rehydrate=s;apply(s)
  if(current===edition&&Object.hasOwn(JSON.parse(localStorage.land8||'{}'),'Serona'))$('reference').value='Serona'
  await Readings.init(()=>{discardNext();request(0)})
  await init
  if(readError||query.get('read')===''){
   rehydrate=null
-  $('readNow').click()
+  changeWorkspace('design');$('readNow').click()
   if(readError)$('scriptHelp').textContent=readError
   $('readingBox').addEventListener('close',()=>{if(!reading&&!loaded&&!pending&&!timer)switchPart(Math.min(s.part||0,passages.length-1))},{once:true})
   history.replaceState(null,'','/')
@@ -2508,7 +2729,7 @@ async function boot(){
  setInterval(async()=>{
   try{
    let html=await fetch('index.html',{cache:'no-store'}).then(r=>r.text()),build=html.match(/name="melt-build" content="([^"]+)"/)?.[1]
-   if(build&&build!==document.querySelector('[name=melt-build]').content&&!drag&&!playing&&!reading&&!document.querySelector('dialog[open], input:active')){persist();location.reload()}
+   if(build&&build!==document.querySelector('[name=melt-build]').content&&!drag&&!playing&&!reading&&!directionMap()?.size&&!document.querySelector('dialog[open], input:active,textarea:focus')){persist();location.reload()}
   }catch{}
  },12000)
 }

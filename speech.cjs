@@ -1,9 +1,11 @@
 'use strict'
 // Same 24 kHz channel pair, event planner and effect chain as the editor.
 const Engine=require('./web/engine.js')
-const {makePlan}=require('./web/shared.js')
+const {makePlan,planReading}=require('./web/shared.js')
 function synth(input){
 const split=input.indexOf(10)
+// Planning requests carry only JSON. Audio requests have a header and PCM.
+if(split<0)return Buffer.from(JSON.stringify(planReading(JSON.parse(input).reading)))
 const [ev,profile]=JSON.parse(input.subarray(0,split))
 const samples=input.subarray(split+1),frames=samples.length/4
 const left=new Float32Array(frames),right=new Float32Array(frames)
@@ -14,7 +16,7 @@ for(let i=0;i<frames;i++){
 const engine=new Engine(24000)
 engine.set({params:profile.values,seed:profile.seed})
 engine.ev=ev
-const plan=makePlan(engine,ev,{duration:frames/24000},null,profile.restricted,new Set(profile.phones),false)
+const plan=makePlan(engine,ev,{duration:frames/24000},null,profile.restricted,new Set(profile.phones),false,profile)
 engine.set({left,right,ev,plan,running:true})
 engine.once=true
 let pcm=[],size=0

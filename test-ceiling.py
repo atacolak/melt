@@ -18,7 +18,7 @@ def render(lang, text, limit=None):
     return words[0][11]['trace'], sf.info(io.BytesIO(raw[4+size:])).frames
 
 for lang, text in [('en', 'The story goes like this. Earth is captured.'),
-                   ('tr', 'Merhaba Ata, ben Serona. Sesimi duyabiliyor musun?')]:
+                   ('tr', 'Merhaba, ben Serona. Sesimi duyabiliyor musun?')]:
     if lang=='tr' and (worker.turkish is None or not (worker.kikiri/'verified.pth').is_file()):continue
     orig, length = render(lang, text)
     assert 'preLimit' not in orig

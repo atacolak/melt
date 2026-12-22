@@ -113,6 +113,7 @@ def check(browser):
     assert page.evaluate('cfg.vowel===-27')
     page.select_option('#profiles', value='viera-veil')
     assert page.evaluate("cfg.vowel===20 && cfg.vowelMax===38 && $('voice').value==='Nova'")
+    page.click('#compare')
     page.select_option('#reference', value='entropy-relay')
     assert page.evaluate("reference.voice==='Lewis' && reference.cfg.rate===107")
     page.click('button[data-tab="0"]')
@@ -159,5 +160,5 @@ def check(browser):
 
 if __name__ == '__main__':
     with sync_playwright() as pw:
-        check(pw.firefox.launch())
+        check(pw.firefox.launch(executable_path=pw.firefox.executable_path))
     print('PASS: per-character edits, undo, redo, draft recovery and API isolation')

@@ -308,6 +308,16 @@ def acoustic_channel(arr,a):
   out[:,i]=y*min(16.,np.sqrt((x*x).mean()/max(1e-12,(y*y).mean())),.975/max(1e-6,abs(y).max()))
  return out
 
+def quiet_point(arr,start,end):
+ # 20 ms windows on both channels. Stay inside the inter-word gap.
+ a=max(0,start+10)*24
+ b=min(len(arr),(end-10)*24)
+ if b-a<480:return None
+ rms=np.mean(arr[a:a+(b-a)//120*120].reshape(-1,120,2)**2,axis=(1,2))
+ power=np.convolve(rms,np.ones(4)/4,mode='valid')
+ i=int(power.argmin())
+ return int(a//24+i*5+10) if power[i]<10**(-44/10) else None
+
 def render_audio(x,d,f,ps,words,key,c=None,trace=None):
  x=x.astype(float,copy=False)
  assert len(d)==len(ps)+2

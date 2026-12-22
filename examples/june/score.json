@@ -1,0 +1,184 @@
+[
+  {
+    "text": "Hey, Bug. I can hear you snoring all the way out here in the kitchen.",
+    "gap": 0.52,
+    "gain": [
+      -0.5,
+      0
+    ],
+    "osc": 33,
+    "direction": {}
+  },
+  {
+    "text": "Remember that swing you drew? Hanging off the bottom of the city?",
+    "gap": 0.3,
+    "gain": [
+      0,
+      0.15
+    ],
+    "osc": 33,
+    "direction": {}
+  },
+  {
+    "text": "Well, I sent it to the welding bots, and they wanna help me build it!",
+    "gap": 0.21,
+    "gain": [
+      0.2,
+      0.5
+    ],
+    "osc": 33,
+    "direction": {
+      "reset": 1,
+      "questionLift": 5,
+      "questionMs": 275,
+      "span": 107,
+      "rate": 95,
+      "commaTime": 97,
+      "commaTimeMax": 110,
+      "breath": 13,
+      "pitchEnd": 2
+    }
+  },
+  {
+    "text": "Can you imagine how high you'd go? You could kick the Earth!",
+    "gap": 0.81,
+    "gain": [
+      0.2,
+      0.6
+    ],
+    "osc": 33,
+    "direction": {
+      "questionLift": 5,
+      "questionMs": 225,
+      "span": 108,
+      "rate": 85,
+      "endVowel": 23,
+      "endVowelMax": 34,
+      "breath": 15,
+      "pitchEnd": 2
+    }
+  },
+  {
+    "text": "They wanted to know how tall you are, so I checked the little marks on the door frame.",
+    "gap": 0.32,
+    "gain": [
+      -0.2,
+      -0.8
+    ],
+    "osc": 33,
+    "direction": {}
+  },
+  {
+    "text": "And I thought, by the time I come home, you'll be...",
+    "gap": 1.41,
+    "gain": [
+      -0.7,
+      -4.5
+    ],
+    "osc": 38,
+    "direction": {
+      "rate": 79,
+      "commaTime": 200,
+      "commaTimeMax": 240,
+      "commaVowel": 37,
+      "endVowel": 80,
+      "commaVowelMax": 49,
+      "endVowelMax": 87,
+      "breath": 60,
+      "pitchEnd": -2,
+      "levelEnd": -7
+    }
+  },
+  {
+    "text": "Can you send me a picture of the next one?",
+    "gap": 0.34,
+    "gain": [
+      -1.8,
+      -1.4
+    ],
+    "osc": 38,
+    "direction": {
+      "questionShape": 2,
+      "questionLift": 3,
+      "questionMs": 275,
+      "span": 74,
+      "rate": 82,
+      "commaTime": 155,
+      "sentenceTime": 152,
+      "commaTimeMax": 170,
+      "sentenceTimeMax": 167,
+      "breath": 52,
+      "pitchEnd": -1,
+      "levelEnd": -2
+    }
+  },
+  {
+    "text": "No shoes. I know you.",
+    "gap": 1.1,
+    "gain": [
+      -1.55,
+      -1.25
+    ],
+    "osc": 38,
+    "direction": {
+      "questionLift": 3,
+      "questionMs": 150,
+      "span": 89,
+      "rate": 88,
+      "commaTime": 155,
+      "sentenceTime": 152,
+      "commaTimeMax": 170,
+      "sentenceTimeMax": 167,
+      "breath": 52,
+      "pitchEnd": -1,
+      "levelEnd": -2
+    }
+  },
+  {
+    "text": "Hey, can we hold hands tomorrow? Just till I get on the ship.",
+    "gap": 0.81,
+    "gain": [
+      -1.65,
+      -2.1
+    ],
+    "osc": 38,
+    "direction": {
+      "questionLift": 3,
+      "questionMs": 175,
+      "span": 77,
+      "rate": 80,
+      "commaTime": 155,
+      "sentenceTime": 130,
+      "commaTimeMax": 170,
+      "sentenceTimeMax": 145,
+      "endVowel": 19,
+      "endVowelMax": 27,
+      "breath": 63,
+      "pitchEnd": -2,
+      "levelEnd": -3
+    }
+  },
+  {
+    "text": "You might have to, let go first.",
+    "gap": 0.89,
+    "gain": [
+      -2.5,
+      -2.85
+    ],
+    "osc": 42,
+    "direction": {
+      "span": 73,
+      "drift": 34,
+      "rate": 76,
+      "commaTime": 122,
+      "commaTimeMax": 148,
+      "endVowel": 25,
+      "asidePitch": -4,
+      "endVowelMax": 38,
+      "asidePitchMax": -4,
+      "breath": 69,
+      "pitchEnd": -2,
+      "levelEnd": -5
+    }
+  }
+]

@@ -1,4 +1,6 @@
-# Reference-guided synthesis · 30.3
+# Reference-guided synthesis
+
+Examples use the CPU installation from [Run locally](README.md#run-locally). For CUDA, substitute `.venv-melt-auto` for `.venv-melt-cpu`.
 
 Choose a path by the material you have.
 
@@ -22,7 +24,7 @@ Start with a working English Kokoro profile. Use recordings you have permission 
 ~~~
 
 ~~~sh
-.venv/bin/python fit_rhythm.py voices/serona-flow.json pairs.json trial-01
+.venv-melt-cpu/bin/python fit_rhythm.py voices/serona-flow.json pairs.json trial-01
 ~~~
 
 Use a fresh output directory. Omit train rows for alignment alone, or omit align rows to fit only a style. The command creates the applicable profiles align.json, rhythm.json and both.json. Keep your original as the control. Each clock file includes phonemes and timing estimates. Treat the output as private. A clock reveals the phonetic content of its transcript.
@@ -53,8 +55,8 @@ Each ramp starts over at a synthesis boundary, including a split inside a long p
 Run after the normal Kokoro installation. The shared frontend and editor still need that environment. Install on the inference host. On a split setup also copy examples/glados.json to an unused ID in the server's voices data directory.
 
 ~~~sh
-uv pip install -r requirements-glados.txt
-.venv/bin/python fetch_glados.py
+uv pip install --python .venv-melt-cpu/bin/python -r requirements-glados.txt
+.venv-melt-cpu/bin/python fetch_glados.py
 ./melt-tts --voice glados -o test.wav "The microphone test is complete."
 ~~~
 
@@ -74,7 +76,7 @@ The [upstream project](https://github.com/dnhkng/GLaDOS/tree/ea018f57fac8bbdde50
 Use a temporary data directory and a separate loopback port for experiments. Keep profile JSON as the single source. Use the existing API for validation and recording. Start with one change and keep the baseline intact.
 
 ~~~sh
-MELT_DATA_DIR="$(mktemp -d)" MELT_PORT=18765 .venv/bin/python server.py
+MELT_DATA_DIR="$(mktemp -d)" MELT_PORT=18765 .venv-melt-cpu/bin/python server.py
 ~~~
 
 In another terminal, create a trial ID. The server rejects an existing ID without its current revision. Use a fresh ID on conflict.
@@ -93,7 +95,7 @@ PY
 Optional listening uses an installed OMP CLI. The following command sends audio to the chosen provider in up to five requests. Only use with permission to share those clips. The provider must accept WAV input.
 
 ~~~sh
-.venv/bin/python listen_pair.py --model "$AUDIO_MODEL" reference.wav baseline.wav candidate.wav
+.venv-melt-cpu/bin/python listen_pair.py --model "$AUDIO_MODEL" reference.wav baseline.wav candidate.wav
 ~~~
 
 The judge receives a level-matched reference and two anonymous clips. First it must tie identical candidates and identify the exact reference in both orders. Then the trial runs in both orders. A and B refer to the original argument order. A tie is acceptable. A failed control, a malformed response or inconsistent order gives no usable preference. Save the word-specific observations and validate them before editing the next draft. The tool never promotes a voice. One judge on one sentence is weak evidence.

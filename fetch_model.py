@@ -17,7 +17,8 @@ def fetch():
     missing = [f for f in checks if not matches(f)]
     if missing:
         snapshot_download('hexgrad/Kokoro-82M', revision='f3ff3571791e39611d31c381e3a41a3af07b4987',
-                          local_dir=target, allow_patterns=missing)
+                          local_dir=target, allow_patterns=missing,
+                          force_download=any((target/f).is_file() for f in missing))
         for f in missing:
             if not matches(f):
                 raise RuntimeError(f'Verify the model source and checksum for {f}')

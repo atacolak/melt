@@ -1,0 +1,146 @@
+1
+00:00:00,000 --> 00:00:08,313
+Passage aynı satırı tekrarlar. Yedi katmanı kapat.
+Yalnızca Kore’yi duyuyorsun.
+
+2
+00:00:08,333 --> 00:00:16,313
+Ritmi Kore veriyor. Tını için Kore, Onyx ve Emma’nın
+vektörleri karışıyor.
+
+3
+00:00:16,333 --> 00:00:24,730
+Vurgulu ünlülere %55–75 ekleniyor. Okuma hızı %100.
+Noktalama kendi kuralını kullanır.
+
+4
+00:00:24,750 --> 00:00:28,855
+Konuşma sesleri uzuyor. Durakların ayarı ayrı.
+
+5
+00:00:28,875 --> 00:00:32,772
+Aynı üç kelime 2,60 saniyeden 1,10 saniyeye indi.
+
+6
+00:00:32,792 --> 00:00:36,688
+Hız yeniden %100. “tiny” içindeki vurgulu ünlüyü
+dinle.
+
+7
+00:00:36,708 --> 00:00:40,605
+Aynı ünlüleri uzatıyoruz. Model süreleri 25 ms
+adımlarla değişir.
+
+8
+00:00:40,625 --> 00:00:49,022
+Step, uygun sözcüğü ilk vurguda böler. Dört kelimede
+−4 ile 0 yarım ses arasında ayrı birer fark seçildi.
+
+9
+00:00:49,042 --> 00:00:53,855
+Otomatik merkez %0 olunca sabit değer kullanılır.
+Basamak ve dalgalanma yine duyulur.
+
+10
+00:00:53,875 --> 00:00:58,272
+Doğal tonlama %100 iken merkez etkisiz. Yavaş
+dalgalanmadan önce modelin melodisi korunur.
+
+11
+00:00:58,292 --> 00:01:02,480
+İki ucu da +4 yap. “Emergent” vurguda dört yarım ses
+yükseliyor.
+
+12
+00:01:02,500 --> 00:01:07,605
+Merkez, 201 Hz ile yerel medyan arasında, medyana
+%89 yakın. Doğal tonlama %0.
+
+13
+00:01:07,625 --> 00:01:16,022
+Motion, hedefi üç yarım seslik ızgaraya oturtuyor.
+Kelime içi Step geçişleri kalıyor.
+
+14
+00:01:16,042 --> 00:01:20,522
+Nota aralığı ve tutma eşiği sıfır. Eğrideki yavaş
+hareketi dinle.
+
+15
+00:01:20,542 --> 00:01:25,938
+Eşik, 300’ün yarısı artı 55 sent. Burada 125 sentlik
+dalgalanma eşiği aşmıyor.
+
+16
+00:01:25,958 --> 00:01:34,355
+Osilatör perdeyi izliyor. Sekiz harmonikten oluşan
+kaynak, konuşmanın spektral zarfıyla biçimleniyor.
+
+17
+00:01:34,375 --> 00:01:38,813
+Makine payı %75. Karışıma doğrudan çözücü çıkışından
+%25 ekleniyor.
+
+18
+00:01:38,833 --> 00:01:43,272
+Sadece işlenmiş kanal duyuluyor. İçinde hâlâ
+konuşmadan gelen ayrıntılar var.
+
+19
+00:01:43,292 --> 00:01:48,105
+Serona’da %9 doğrudan ses bırakıyoruz. %91 estetik
+bir seçim. Üç kısa örneğin seviyeleri eşlendi.
+
+20
+00:01:48,125 --> 00:01:56,563
+“Emergent” içindeki /ɜ/ sesinden 53 ms yeniden
+çalınıyor. Altı saniyelik aralık yakın tekrarları
+engelliyor.
+
+21
+00:01:56,583 --> 00:01:59,480
+Önce tekrarsız hâli.
+
+22
+00:01:59,500 --> 00:02:02,813
+Şimdi aynı ünlü yaklaşık 5 ms aradan sonra geri
+geliyor.
+
+23
+00:02:02,833 --> 00:02:11,272
+Koro harekete katkıda bulunuyor. %8 yankı 120 ms
+sonra geliyor. Oda yankısı da %8.
+
+24
+00:02:11,292 --> 00:02:20,772
+Words’te “tiny pulse” bölümünü seç. Direct selection
+ile sadece buradaki hızı %70 yap.
+
+25
+00:02:20,792 --> 00:02:25,813
+Yedi katman açıkken başka bir cümle. Yavaş ayarda
+her ses daha fazla zaman alıyor.
+
+26
+00:02:25,833 --> 00:02:29,647
+Aynı cümle kısalıyor. Sondaki soru yükselişi
+korunuyor.
+
+27
+00:02:29,667 --> 00:02:33,522
+Hız yeniden %100. “make” sözcüğündeki ünlüyü dinle.
+
+28
+00:02:33,542 --> 00:02:38,022
+Uzayan ünlü, araya sessizlik koymadan tereddüt hissi
+verebilir.
+
+29
+00:02:38,042 --> 00:02:43,647
+Burada ilk vurgusundan önce ünlü olan kelime yok. +4
+ayarıyla orijinal aralık aynı WAV’ı verdi.
+
+30
+00:02:43,667 --> 00:02:53,063
+Özgün ayarlara döndük. Karakteri JSON, duyduğun
+performansı WAV olarak saklayabilirsin.

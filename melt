@@ -1,0 +1,46 @@
+#!/bin/sh
+# Run from a source checkout. Keep the CPU and NVIDIA environments separate.
+set -eu
+cd "$(dirname "$0")"
+backend=cpu
+setup=false
+for arg in "$@"; do
+ case "$arg" in
+  --cuda) backend=auto ;;
+  --setup) setup=true ;;
+  *) echo 'Usage: ./melt [--cuda] [--setup]' >&2; exit 2 ;;
+ esac
+done
+need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing $1. $2" >&2; exit 1; }; }
+need node 'Install Node.js 18 or newer.'
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' || { echo 'Install Node.js 18 or newer.' >&2; exit 1; }
+need espeak-ng 'Install eSpeak NG (Ubuntu package espeak-ng).'
+if [ "$backend" = auto ]; then
+ need nvidia-smi 'Use ./melt for CPU synthesis.'
+fi
+envdir=".venv-melt-$backend"
+python="$envdir/bin/python"
+# No package resolution or network probes on a normal restart.
+if [ ! -x "$python" ] || ! cmp -s requirements.txt "$envdir/.installed"; then
+ need uv 'Install uv from https://docs.astral.sh/uv/ and run ./melt again.'
+ echo 'Preparing Python 3.12 and speech dependencies…'
+ if [ ! -x "$python" ]; then uv venv --python 3.12 "$envdir"; fi
+ uv pip install --python "$python" --torch-backend "$backend" -r requirements.txt || {
+  echo 'Dependency installation failed. Check your connection and uv version, then retry.' >&2
+  exit 1
+ }
+ "$python" -c 'import torch, kokoro, en_core_web_sm, soundfile, numpy, scipy, phonemizer, spacy_curated_transformers; en_core_web_sm.load()'
+ cp requirements.txt "$envdir/.installed"
+fi
+if [ "$backend" = auto ]; then
+ "$python" -c 'import torch; assert torch.cuda.is_available(), "CUDA unavailable. Check your driver or start ./melt for CPU."'
+else
+ export CUDA_VISIBLE_DEVICES=""
+fi
+echo 'Checking Kokoro and voice packs (about 320 MB on first download)…'
+"$python" fetch_model.py || {
+ echo 'Could not prepare the model. Check access to huggingface.co and disk space, then rerun ./melt.' >&2
+ exit 1
+}
+if "$setup"; then exit 0; fi
+exec "$python" server.py

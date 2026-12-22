@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError as exc:
  if exc.name!='turkish':raise
  turkish=None
-from mixland import render_audio,vowel_core
+from mixland import render_audio,vowel_core,quiet_point
 import numpy as np,soundfile as sf
 base=Path(os.environ.get('MELT_MODEL_DIR', Path.home()/'.local/share/melt-kokoro/en'))
 if not (base/'config.json').is_file():raise SystemExit('Run python fetch_model.py before starting MELT')
@@ -63,7 +63,7 @@ def info(w,ph,samples,lang):
   l=ph[-2][1];r=ph[-1][2]
   if r-l>=65 and ph[-1][2]>ph[-1][1] and ph[-2][2]>l:
    candidates.append([6,''.join(seq[-2:]),l-w[1],r-l,ph[-1][1]-l])
- return [z,candidates,vowel_core(ph,samples)]
+ return [z,candidates,vowel_core(ph,samples),anatomy.timed_syllables(w[10],ph)]
 def cap(mod,args):
  global f
  f=args[1].flatten().detach().cpu().numpy()
@@ -122,6 +122,8 @@ def run(req,*,capture=None):
  if lang=='tr' and turkish is None:raise ValueError('This installation supports English synthesis only.')
  engine=req.get('engine','kikiri' if lang=='tr' else 'kokoro')
  if lang not in ('en','tr') or engine not in (('kokoro','glados') if lang=='en' else ('kokoro','kikiri','kikiri-nisan')):raise ValueError('Invalid language or engine')
+ if '_planReading' in req:
+  return postprocess(json.dumps({'reading':req['_planReading']}).encode())
  if '_profile' in req:
   plan=resolve_profile(json.dumps(req['_profile'],sort_keys=True).encode())
   if req.get('_validate'):
@@ -206,6 +208,14 @@ def run(req,*,capture=None):
    ref=ref.clone()
    ref[:,128:]=ref[:,128:].lerp(nisan[len(ps)-1,:,128:],controls['trRhythm']/100)
   seed=controls['seed']
+  if lang=='en' and controls['questionScope']==4:controls['polarMarks']=polar_marks(words)
+  if 'rampWords' in req:
+   window=req['rampWords']
+   if type(window)!=list or len(window)!=2 or not all(type(i)==int for i in window) or not 0<=window[0]<window[1]<=len(words):
+    raise ValueError('Invalid pitch ramp word range')
+   # The phoneme string has one space between words and a leading model pad.
+   cuts=[0]+[i+2 for i,token in enumerate(ps) if token==' ']+[len(ps)+2]
+   controls['rampTokens']=[cuts[i] for i in window]
   controls['paragraphEnd']=bool(req.get('paragraphEnd'))
   if not controls['paragraphEnd']:controls['paragraph']=0
   nums={i for i,w in enumerate([a for a in events if a[0].endswith(',')]) if w[9]=='sayı'}
@@ -238,7 +248,11 @@ def run(req,*,capture=None):
    w[4]=min(200,ph[n][2]-w[1]);w[8]=ph[n][1]-w[1]
  for j,w in enumerate(events):
   if w[0].endswith(('.','!','?')):
-   t=w[2] if j+1==len(events) else events[j+1][1];w[6]=[t,t,j+1,w[1]]
+   t=w[2] if j+1==len(events) else events[j+1][1]
+   w[6]=[t,t,j+1,w[1]]
+   if controls and controls.get('quietMs') and t>w[2]:
+    at=quiet_point(arr,w[2],t)
+    if at is not None:w[6]=[at,at,j+1,w[1],controls['quietMs']]
 
  if req.get('v14'):
   events[0].append(dict(language=lang,engine=engine,trace=trace if req.get("trace") else None,seed=seed,norm=norm,g2p=g2p,render=round(1000*(time.perf_counter()-started)),phonemes=ps,spoken=spoken))

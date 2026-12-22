@@ -115,6 +115,11 @@ const Inbox=(()=>{
   const rows=remaining(),n=rows.length
   $('listenLive').setAttribute('aria-pressed',String(!!release))
   $('listenLive').title=release?ui('Otomatik okumayı kapat','Turn off automatic playback'):ui('Otomatik oku','Play automatically')+' · '+$('senderPick').title
+  $('badge').hidden=!n
+  $('badge').textContent=n
+  $('emptyQueue').hidden=!!n
+  $('stopLive').hidden=!release
+  $('inboxTab').classList.toggle('listening',!!release)
   $('inbox').hidden=!n
   $('queueCount').textContent=ui('Sıra','Queue')+' · '+n+(n>1?(expanded?' ▴':' ▾'):'')
   $('queueCount').disabled=n<2
@@ -157,7 +162,7 @@ const Inbox=(()=>{
  }
  function resumed(){blocked=false;paint()}
  function advance(){
-  if(!release||blocked||loading||playing||drag||document.querySelector('dialog[open]'))return
+  if(!release||blocked||loading||playing||drag||document.activeElement===$('tryText')||document.querySelector('dialog[open]'))return
   const row=remaining().find(matches)
   if(row)startItem(row,true)
  }
@@ -166,9 +171,9 @@ const Inbox=(()=>{
   loading=row.id;paint();note()
   try{
    const [item]=await Promise.all([fetchItem(row.id),ctx.resume()])
-   if(loading!==row.id||playing||document.querySelector('dialog[open]'))return
+   if(loading!==row.id||playing||document.activeElement===$('tryText')||document.querySelector('dialog[open]'))return
    if(automatic&&(!release||blocked||!matches(row)||!items.some(item=>item.id===row.id)))return
-   const back=reading?.id?reading.back:{...captureDraft(),reading,tab,page,otherDraft,mode,reference,
+   const back=reading?.id?reading.back:{...captureDraft(),reading,tab,page,otherDraft,mode,reference,workspace,
     ref:$('reference').value,flow,speed,pos,selection,zoom,left,follow}
    persist()
    installReading(row.id,item,back)
@@ -194,14 +199,14 @@ const Inbox=(()=>{
   pause();discardNext();rehydrate=null;mode='b';reference=null;otherDraft=null
   const s=draft(id,item,back)
   flow='next';page=0;passages=[];loaded=null
-  apply(s);switchPart(0)
+  apply(s);switchPart(0);changeWorkspace('inbox')
  }
  function restore(saved){
   reading=saved.reading;mode=saved.mode;reference=saved.reference;otherDraft=saved.otherDraft
   tab=saved.tab;page=saved.page;flow=saved.flow;speed=saved.speed
   loaded=null;passages=[];rehydrate=saved
   apply(saved.current?{...saved,...pendingProfile('profile',saved.current,JSON.parse(localStorage.land8||'{}')[saved.current])}:saved);$('reference').value=saved.ref
-  switchPart(Math.min(saved.part,passages.length-1));paint()
+  switchPart(Math.min(saved.part,passages.length-1));changeWorkspace(saved.workspace||'design');paint()
  }
  function skip(){
   const id=reading?.id
@@ -238,13 +243,13 @@ const Inbox=(()=>{
    // Browsers can leave resume() pending until a user gesture. Never block the toggle on that promise.
    await Promise.race([ctx.resume(),new Promise(resolve=>setTimeout(resolve,650))])
    if(ctx.state!=='running'){
-    note(ui('Ses için Aktif dinleme’ye tıkla.','Click Live listening to enable audio.'))
+    note(ui('Ses için Otomatik oku’ya tıkla.','Click Auto-play to enable audio.'))
     return
    }
    if(!navigator.locks)throw Error(ui('Tarayıcı aktif dinlemeyi desteklemiyor.','This browser does not support live listening.'))
    await navigator.locks.request('melt-live',{ifAvailable:true},lock=>{
     toggle.disabled=false
-    if(!lock){if(!restoring)note(ui('Aktif dinleme diğer sekmede açık.','Live listening is on in another tab.'));return}
+    if(!lock){if(!restoring)note(ui('Otomatik okuma diğer sekmede açık.','Auto-play is on in another tab.'));return}
     return new Promise(unlock=>{
      release=unlock;blocked=false
      prefs={...next,armed:next.reconnect};save();paint()
@@ -261,11 +266,13 @@ const Inbox=(()=>{
   const toggle=$('listenLive')
   toggle.disabled=false
   toggle.onclick=()=>{if(release){disable();note()}else enable(prefs)}
+  $('stopLive').onclick=()=>disable()
   configure()
   window.addEventListener('storage',e=>{
    if(e.key===prefKey&&!release){prefs=preferences();paint()}
   })
   document.addEventListener('close',advance,true)
+  $('tryText').addEventListener('blur',()=>setTimeout(advance,0))
   window.addEventListener('pagehide',()=>disable(true))
   window.addEventListener('pageshow',e=>{if(e.persisted&&prefs.armed)enable(prefs,true)})
   paint();watch()

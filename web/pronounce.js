@@ -11,41 +11,15 @@ const Readings=(()=>{
  const dialog=el('dialog');dialog.id='readings';document.body.append(dialog)
  const title=ui('Telaffuz','Pronunciation')
  dialog.setAttribute('aria-label',title)
- const style=el('style',`
- #readings{color:#ebeef2;background:#1b1e22;border:1px solid #42464b;padding:20px;width:min(546px,94vw);max-height:90dvh;overflow:auto;border-radius:12px;text-align:left;font:13px/1.45 system-ui}
- #readings .r-flex,#readings .r-line{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
- #readings .r-flex{justify-content:space-between}
- #readings strong{font-size:18px}
- #readings label{display:block;flex:1 1 180px;color:#c9cbd2;font:12px system-ui}
- #readings input{display:block;width:100%;margin:6px 0 0;padding:9px;font:15px system-ui;background:#101316;border:1px solid #454b53;border-radius:6px;color:white}
- #readings .r-line{margin:10px 0}
- #readings .r-foot{padding-top:13px;margin-top:14px;border-top:1px solid #343940}
- #readings small{display:block;color:#a9afb8;line-height:1.5;font-size:12px}
- #readings .r-status{color:#93e4ce;min-height:22px;overflow-wrap:anywhere}
- #readings .r-context{background:#14171a;border-radius:6px;padding:8px 10px;margin:12px 0;color:#bbc1cb}
- #readings .r-context button{font-size:13px;margin:1px;padding:3px;background:none;border-color:transparent;color:inherit}
- #readings .r-context button:hover,#readings button[aria-pressed=true]{color:#ffb07f;background:#352a24;border-color:#805338}
- #readings .r-list{max-height:160px;overflow:auto}
- #readings .r-list button{font-size:12px;padding:4px 7px}
- #readings button:disabled{opacity:.43;cursor:default}
- #readings button:focus-visible,#readings input:focus-visible{outline:2px solid #8ddbc6}
- #readings .r-actions button{flex:1}
- #readings .r-actions button:last-child{flex:0 auto}
- #readings summary{font-size:12px;color:#bbc3cf}
- #readings .r-shadow{color:#ffba8d}
- #readings button[hidden]{display:none}
- #pronounce{color:#8fddc5}
- `)
- document.head.append(style)
  let examples={},suggestTimer,requestId=0
  const drafts=new Map()
  const format=el('select'),hint=el('small'),fieldName=el('span')
  format.id='pronunciationFormat'
- format.style.cssText='margin:0 0 0 6px'
+ format.setAttribute('aria-label','IPA / ABC')
  format.append(new Option(ui('Yazım','Spelling'),'spelling'),new Option('IPA · Kokoro','phonetic'))
  const term=el('input'),spelling=el('input'),status=el('small',null,'r-status'),suggestions=group('r-line r-list')
  term.type=spelling.type='text';term.maxLength=50;spelling.maxLength=79
- term.placeholder='technocapital';spelling.placeholder='techno capital'
+ term.id='pronWord';spelling.id='pronEntry';status.setAttribute('role','status')
  const field=(txt,input)=>{let l=el('label',txt);l.append(input);return l}
  const context=group('r-context'),saved=group('r-line r-list'),summary=el('summary'),list=el('details')
  list.append(summary,saved)
@@ -75,7 +49,8 @@ const Readings=(()=>{
   term.disabled=spelling.disabled=format.disabled=!!busy
   const phonetic=format.value==='phonetic'
   fieldName.textContent=phonetic?ui('Fonetik','Phonetic'):ui('Okunuşu yaz','Spell it as it sounds')
-  spelling.placeholder=phonetic?'/tˈɛknoʊ/':isTR()?'is tan bul':'techno capital'
+  spelling.placeholder=phonetic?ui('Fonemleri gir','Enter phonemes'):ui('Okunuşu yaz','Enter a pronunciation')
+  term.placeholder=ui('Bir kelime gir','Enter a word')
   const saved=!!entry()&&!changed()
   const draft=drafts.has(draftId())&&!saved
   const note=saved?ui('Ortak kayıtta','Saved in dictionary'):draft?ui('Taslak · kaydedilmedi','Draft · not saved'):spelling.value?ui('Öneri · kaydedilmedi','Suggestion · not saved'):''
@@ -92,7 +67,7 @@ const Readings=(()=>{
   let draft=drafts.get(draftId())
   if(draft&&draft.base!==JSON.stringify(entry())){drafts.delete(draftId());draft=null}
   format.value=draft?.format||savedFormat()
-  spelling.value=draft?.value??entry()?.spelling??example()[0]??''
+  spelling.value=draft?.value??entry()?.spelling??''
   seen=draft?.seen||''
   const update=()=>suggestions.replaceChildren(...example().map(e=>btn(e,()=>{if(!busy){spelling.value=e;edit()}})))
   update()
@@ -104,7 +79,7 @@ const Readings=(()=>{
     examples[token]=result.suggestions
     if(!dialog.open||key()!==token)return
     update()
-    if(!busy&&format.value==='spelling'&&!drafts.has(draftId())&&!spelling.value&&!seen){spelling.value=example()[0]||'';sync()}
+    sync()
    }catch{}
   },260)
   status.textContent='';sync()
@@ -112,7 +87,7 @@ const Readings=(()=>{
  function edit(){stop();seen='';remember();status.textContent='';sync()}
  format.onchange=()=>{
   spelling.value=format.value===savedFormat()&&entry()?entry().spelling:
-    format.value==='phonetic'?(entry()?.phones||modelPhones()):example()[0]||''
+    format.value==='phonetic'?(entry()?.phones||modelPhones()):''
   edit();spelling.focus();spelling.select()
  }
  term.oninput=()=>{let a=term.selectionStart;choose(term.value);term.setSelectionRange(a,a)}
@@ -126,6 +101,7 @@ const Readings=(()=>{
   let changed=state.revision!==next.revision
   state=next;examples={...next.examples}
   let names=Object.keys(state.entries).sort()
+  list.hidden=!names.length
   summary.textContent=ui('Ortak sözlük','Shared dictionary')+' · '+names.length
   saved.replaceChildren(...names.map(t=>btn(t+' → '+state.entries[t].spelling,()=>choose(t))))
   if(changed)onChange()
@@ -165,7 +141,7 @@ const Readings=(()=>{
    if(candidate&&!m.some(w=>clean(w[0])===word&&w[10]===candidate.phones))throw Error(ui('Kelime eşleşmedi. Tek başına dene.','No match. Try the word alone.'))
    let audio=auditionBuffer({x,m},0,false)
    voice=ctx.createBufferSource();voice.buffer=audio.buffer;voice.connect(ctx.destination)
-   let label=candidate?'B · '+as+'  →  /'+candidate.phones+'/':'A · '+word
+   let label=candidate?as+'  →  /'+candidate.phones+'/':ui('Şu an · ','Current · ')+word
    status.textContent='▶ '+label
    voice.onended=()=>{voice=null;status.textContent=label}
    voice.start()
@@ -173,38 +149,37 @@ const Readings=(()=>{
   }catch(e){if(seq===ticket)status.textContent=e.message}
   finally{if(seq===ticket||!listening){busy=false;sync()}}
  }
- const old=btn(ui('▶ A · Şu an','▶ A · Current'),()=>run('current'))
- const trial=btn(ui('▶ B · Dene','▶ B · Try'),()=>run('preview'))
- const learn=btn(ui('B’yi öğret','Save B'),()=>run('save'),'primary')
+ const old=btn(ui('▶ Şu anki','▶ Current'),()=>run('current'))
+ const trial=btn(ui('▶ Dene','▶ Preview'),()=>run('preview'))
+ const learn=btn(ui('Sözlüğe kaydet','Save to dictionary'),()=>run('save'),'primary')
  const forget=btn(ui('Kaydı sil','Forget'),()=>run('remove'))
  const inLine=el('input');inLine.type='checkbox'
  const together=el('label',ui('Cümle içinde','In context'));together.prepend(inLine)
- inLine.style.cssText='display:inline;width:auto;margin:0 7px 0 0'
  inLine.onchange=edit
  const inputField=el('label')
- inputField.append(fieldName,format,spelling)
+ inputField.append(fieldName,spelling)
  const close=btn(ui('Kapat','Close'),()=>dialog.close())
- dialog.append(group('r-flex',el('strong',title),close),name,context,
- group('r-line',field(ui('Kelime','Word'),term),inputField),hint,
- suggestions,shadow,group('r-flex',together,btn(ui('Durdur','Stop'),()=>{stop();status.textContent=''})),
- group('r-line r-actions',old,trial,learn),status,el('small',ui('B’yi dinle, beğenirsen öğret. Kayıt aynı kelimeyi tüm karakterlerde ve TTS’te değiştirir.','Listen to B before saving. A saved word applies to every character and TTS.')),
- group('r-foot r-flex',list,forget))
+ const stopButton=btn(ui('Durdur','Stop'),()=>{stop();status.textContent=''})
+ const match=group('r-flex r-mode',together,format)
+ const caption=el('small',ui('Yeni okunuşu dinledikten sonra tüm sesler için kaydedebilirsin.','Preview the new pronunciation before saving it for all voices.'))
+ list.hidden=true
+ dialog.append(group('r-flex',group('r-title',el('strong',title),name),close),context,
+ match,group('r-inputs',field(ui('Kelime','Word'),term),inputField),
+ suggestions,hint,shadow,group('r-line r-actions',old,trial,stopButton),status,
+ group('r-foot r-flex',caption,learn),group('r-flex r-saved',list,forget))
  dialog.onclose=()=>{stop();clearTimeout(suggestTimer)}
  dialog.oncancel=e=>{if(busy==='save')e.preventDefault()}
  async function open(word){
-  let tr=mode().language==='tr'
-  term.placeholder=tr?'İstanbul':'technocapital';spelling.placeholder=tr?'is tan bul':'techno capital'
   pause();demo?.stop();stopVowels()
   let words=loaded?.m.map(w=>w[0])||[]
   let index=word?words.findIndex(w=>clean(w)===clean(word)):highlight
-  if(!word&&index<=0){let i=words.findIndex(w=>examples[clean(w)]?.length);if(i>=0)index=i}
   index=Math.max(0,index)
   line=words.slice(Math.max(0,index-4),index+5).filter(Boolean)
   context.replaceChildren(...line.map(w=>btn(w,()=>choose(clean(w)))))
   context.hidden=!line.length
   inLine.checked=false
-  choose(clean(word||words[index]||term.placeholder))
-  dialog.showModal()
+  choose(clean(word||words[index]||''))
+  dialog.showModal(); (term.value?spelling:term).focus()
   let before=stamp()
   try{await refresh();if(dialog.open&&!busy&&!seen&&before===stamp())choose(term.value)}catch(e){status.textContent=e.message}
  }
@@ -221,10 +196,10 @@ const Readings=(()=>{
  return {open,init,refresh,get revision(){return state.revision}}
 })()
 
-function renderPreview({x,m},p,seed,restricted,phones){
+function renderPreview({x,m},p,seed,restricted,phones,wordStutters){
  const e=new Engine(24000)
  e.set({params:p,seed});e.ev=m
- const plan=makePlan(e,m,x,null,restricted,new Set(phones),false)
+ const plan=makePlan(e,m,x,null,restricted,new Set(phones),false,{wordStutters,language:speechOptions().language})
  e.set({ev:m,left:x.getChannelData(0),right:x.getChannelData(1),running:true,plan});e.once=true
  const chunks=[],starts=[],ticks=[]
  const marks=Object.entries(plan.reps).map(([i,b])=>m[i][1]+b[2]+(b[6]||0))

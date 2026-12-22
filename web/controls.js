@@ -11,6 +11,7 @@ function scriptSettings(){
  return {lex:parseLex(localStorage[lexKey()]||''),quote:localStorage[quoteKey()]||(isTR()?'pause':'literal'),numbers:localStorage.meltNumbers14||'auto'}
 }
 function readStatus(){
+ refreshLine()
  $('readingStatus').hidden=!reading
  if(!reading)return
  $('skipRead').hidden=!reading.id||!!reading.finished
@@ -19,7 +20,7 @@ function readStatus(){
 }
 function readScript(){
  if(reading)return MeltSpeech.passages(reading.text)
- const s=localStorage[scriptKey()]
+ const s=trial()||localStorage[scriptKey()]
  return s?MeltSpeech.passages(s):sourceBook()
 }
 function parseLex(s){
@@ -42,7 +43,7 @@ function installControls(){
  }
  captureWords=false;pairedLabels.clear()
  $('language').onclick=()=>{
-  changeLanguage()
+  changeLanguage();installFlow()
   groups.splice(0,groups.length,...MeltLayers.buildGroups())
   combinations.splice(0,combinations.length,...makeCombinations())
   modes.splice(0,modes.length,...makeModes())
@@ -51,10 +52,11 @@ function installControls(){
   $('readings').setAttribute('aria-label',$('pronounce').textContent)
   $('play').textContent=playing?ui('Ⅱ Duraklat','Ⅱ Pause'):ui('▶ Dinle','▶ Play')
   $('pieces').setAttribute('aria-label',ui('Pasajlar','Passages'))
-  if(loaded&&!rendering)$('runstate').textContent=mode.toUpperCase()+ui(' · canlı',' · live')
+  if(loaded&&!rendering)$('runstate').textContent=listeningTo()+ui(' · canlı',' · live')
   fillPassages();list();panel();report();isolation();readStatus();Inbox.paint();persist()
  }
  function isolation(){
+  refreshChapter()
   $('groupSpan').setAttribute('aria-pressed',String(singlePassage))
   $('groupSpan').title=singlePassage?ui('Pasajları birleştir','Group adjacent passages'):ui('Tek pasajı dinle','Isolate this passage')
  }
@@ -64,13 +66,11 @@ function installControls(){
  }
  isolation()
  $('retake').onclick=()=>{
-  let old=cfg.seed,before=seed
   cfg.seed=crypto.getRandomValues(new Uint32Array(1))[0]>>>1;seed=cfg.seed
   modify(true)
-  undoable(ui('Yeni yorum','New take'),()=>{cfg.seed=old;seed=before;modify(true)})
  }
  const input=$('readingText'),dialog=$('readingBox')
- const original=()=>sourceBook().map(x=>x.text).join('\n')
+ const original=()=>MeltSpeech.original(isTR())
  const scriptParts=()=>input.value.length>60000?[]:input.value.trim()===original()?sourceBook():MeltSpeech.passages(input.value)
  const help=()=>$('applyScript').hidden
   ?ui('Ctrl + Enter ile bir kez oku. Kayıtlı metin değişmez.','Ctrl + Enter plays once and keeps your saved script.')
@@ -81,7 +81,7 @@ function installControls(){
   $('readingInfo').textContent=parts.length+ui(' pasaj',parts.length===1?' passage':' passages')+' · '+input.value.length.toLocaleString(en?'en':'tr')+' / '+(60000).toLocaleString(en?'en':'tr')
   const splits=parts===sourceBook()?0:parts.slice(1).filter(p=>!p.p).length
   if(parts.length>1&&splits)$('readingInfo').textContent+=' · '+splits+ui(' otomatik bölme',splits===1?' automatic split':' automatic splits')
-  $('scriptHelp').textContent=input.value.length>60000?ui('Metin çok uzun. En fazla 60.000 karakter.','Text too long. Limit is 60,000 characters.'):help()+' '+ui('Yeni satır yeni pasaj açar. 170 karakteri aşan satırlar otomatik bölünür.','Start a new line for a new passage. Lines over 170 characters split automatically.')
+  $('scriptHelp').textContent=input.value.length>60000?ui('Metin çok uzun. En fazla 60.000 karakter.','Text too long. Limit is 60,000 characters.'):help()+' '+ui('Kısa satırlar birlikte okunur. Boş satırlar ve cümle sonları geçiş için tercih edilir.','Short lines read together. Blank lines and sentence ends are preferred breaks.')
   $('applyScript').disabled=$('readScriptNow').disabled=!parts.length
   clearTimeout(pendingPreview)
   const id=++generation
@@ -102,7 +102,7 @@ function installControls(){
  function openScript(fresh){
   pause()
   const options=scriptSettings()
-  input.value=fresh?'':reading?.text??localStorage[scriptKey()]??original()
+  input.value=fresh?'':reading?.text??trial()??localStorage[scriptKey()]??original()
   $('scriptTitle').textContent=(fresh?ui('Metin okut','Read aloud'):ui('Okuma metni','Script'))+' · '+(current||draftName||$('voice').value)
   $('quoteMode').value=options.quote
   $('numMode').value=options.numbers
@@ -139,6 +139,7 @@ function installControls(){
   const back=reading.back
   if(reading.id)Inbox.disable()
   if(back?.mode){Inbox.restore(back);return}
+  changeWorkspace('design')
   reading=null
   if(!back){location.replace('/');return}
   passages=readScript();priorParts.clear();flow=back.flow;rehydrate=back
@@ -164,9 +165,10 @@ function installControls(){
     const source=fromAgent?{id:reading.id,sender:reading.sender,voice:reading.voice,profile:reading.profile}:{}
     reading={text,back,...source,options:{lex,quote:$('quoteMode').value,numbers:$('numMode').value}}
     passages=parts;flow='next';rehydrate=null;mode='b';priorParts.clear()
-    dialog.close();fillPassages();switchPart(0);play()
+    changeWorkspace('design');dialog.close();fillPassages();switchPart(0);play()
     return
    }
+   sessionStorage.removeItem(trialKey())
    const unchanged=text===(localStorage[scriptKey()]||original())
    if(text===original())localStorage.removeItem(scriptKey())
    else localStorage[scriptKey()]=text
@@ -184,7 +186,7 @@ function installControls(){
 async function writeVoice(id,profile,revision,controlsOnly=false){
  const r=await fetch('/v1/voices',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,profile,revision,controlsOnly})})
  const data=await r.json()
- if(r.status===409)throw Error(ui('Bu ses başka yerde değişti. Taslağın duruyor. Farklı kaydet ile koruyabilirsin.','Voice changed elsewhere. Your edits are still here. Use Save as to keep a copy.'))
+ if(r.status===409)throw Error(ui('Bu ses başka yerde değişti. Taslağın duruyor. Kopya oluştur ile koruyabilirsin.','Voice changed elsewhere. Your edits are still here. Choose Save a copy to keep your edits.'))
  if(!r.ok)throw Error(data.error.message)
  const {lex,quote,numbers,style,...controls}=profile
  installed()[id]=controls
@@ -209,15 +211,19 @@ function installAPI(){
  const dialog=$('connect'),field=$('voiceId'),status=$('publishStatus')
  let available=[]
  const selected=()=>available.find(v=>v.id===field.value)
+ const targetName=()=>mode==='b'?current||draftName:reference?.name||($('reference').selectedOptions[0]?.dataset.saved?current:referenceName())
+ const targetId=()=>mode==='b'||$('reference').selectedOptions[0]?.dataset.saved?publishedId:$('reference').selectedOptions[0]?.dataset.voice
+ const proposedId=()=>targetId()||(targetName()||'voice').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'voice'
  function update(){
   const id=field.value,prev=selected()
   $('publishButton').textContent=prev?ui('Sesi güncelle','Update voice'):ui('API’ye aktar','Use for API')
-  $('linkInfo').textContent=publishedId===id?ui('Kaydet, bu sesi stüdyoda ve ajanlarda günceller. Buradan metin okuma ayarlarını da aktarabilirsin.','Save updates this voice for Studio and agents. Update here to include script settings too.'):ui('B tasarımının bir kopyasını yerel ajanlara açar. Sonraki düzenlemeler otomatik aktarılmaz.','Expose a snapshot of design B to local agents. Later edits stay in the studio until you update the voice.')
+  $('linkInfo').textContent=publishedId===id?ui('Kaydet, bu sesi stüdyoda ve ajanlarda günceller. Buradan metin okuma ayarlarını da aktarabilirsin.','Save updates this voice for Studio and agents. Update here to include script settings too.'):ui('Tasarımının bir kopyasını yerel ajanlara açar. Sonraki düzenlemeler otomatik aktarılmaz.','Use this version in local apps and agents. Later edits stay in the studio until you update the voice.')
+  $('cliCall').textContent=field.checkValidity()?'./melt-tts --voice '+id+' --url '+location.origin+'/v1/audio/speech -o speech.wav "'+(isTR()?'Hazırım.':'Signal received.')+'"':''
   $('snippet').textContent=field.checkValidity()?'curl -fsS '+location.origin+'/v1/audio/speech \\\n  -H "Content-Type: application/json" \\\n  -d '+String.fromCharCode(39)+JSON.stringify({model:'melt',voice:id,input:isTR()?'Hazırım.':'Signal received.',response_format:'wav'})+String.fromCharCode(39)+' \\\n  -o speech.wav':''
   status.textContent=ui('Yerel sesler · ','Local voices · ')+available.map(v=>v.id).join(', ')
  }
  $('studio').onclick=async()=>{
-  field.value=publishedId||(current||draftName||'voice').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48)||'voice'
+  field.value=proposedId()
   $('deleteVoice').disabled=!current
   $('publishButton').disabled=true;dialog.showModal();update()
   try{
@@ -231,7 +237,15 @@ function installAPI(){
   try{await navigator.clipboard.writeText($('snippet').textContent);status.textContent=ui('Kopyalandı','Copied')}
   catch(e){status.textContent=e.message}
  }
- const profile=()=>({...snapshot(),name:current||draftName||field.value,...scriptSettings()})
+ // Use the same version, repeat seed and text settings that the player renders.
+ const profile=()=>{
+  const p=snapshot()
+  if(mode==='a'&&reference){
+   const {cfg,mix,voice,muted=[],phones=[],seed=p.seed,restricted=p.restricted}=reference
+   Object.assign(p,MeltSpeech.fields(MeltSpeech.mode(reference)),{voice,muted,phones,seed,restricted,synthesis:cfg,values:mix})
+  }
+  return {...p,name:targetName()||field.value,...scriptSettings()}
+ }
  $('publish').onsubmit=async e=>{
   e.preventDefault()
   const prev=selected(),id=field.value,submitted=profile()
@@ -244,6 +258,7 @@ function installAPI(){
   }catch(e){status.textContent=e.message}finally{$('publishButton').disabled=false}
  }
  $('exportVoice').onclick=()=>{
+  field.value=proposedId()
   const a=node('a',''),p=profile()
   delete p.lex
   a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}))
@@ -256,12 +271,13 @@ function installAPI(){
    if(!f||f.size>64000)throw Error('Invalid size')
    const p=JSON.parse(await f.text()),names=MeltSpeech.voicesFor(MeltSpeech.mode(p))
    if(!names.includes(p.voice)||!Array.isArray(p.values)||p.values.length!==defaults.length||!p.values.every(Number.isFinite)||
-     !Array.isArray(p.muted)||!p.muted.every(MeltLayers.validLayer)||!p.synthesis||!Number.isInteger(p.seed)||
+     !Array.isArray(p.muted)||!p.muted.every(MeltLayers.validLayer)||!p.synthesis||!MeltLayers.validWordStutters(p.synthesis.wordStutters,p.language)||!Number.isInteger(p.seed)||
      (p.language==='tr'&&!MeltSpeech.library.tr.length))throw Error(ui('Uyumsuz profil','Incompatible character'))
    const prior=captureDraft()
-   dialog.close();showDraft({...p,current:'',part:0,draftName:String(p.name||f.name).slice(0,64)})
+   dialog.close();if(!$('library').hidden)$('closeLibrary').click()
+   showDraft({...p,current:'',publishedId:'',part, draftName:String(p.name||f.name).slice(0,64)})
    undoable(ui('İçe aktarıldı','Imported'),()=>showDraft(prior))
-  }catch(e){status.textContent=e.message}
+  }catch(e){$('err').textContent=e.message}
   $('voiceFile').value=''
  }
  $('deleteVoice').onclick=()=>{
@@ -324,7 +340,6 @@ function installMixer(){
   presets.add(new Option(ui('Mikser hazır ayarları','Mixer presets'),''));presets.options[0].disabled=true
   for(const s of (en?['Control','Archive','Orbit','Interruption','Mneme']:['Kontrol','Arşiv','Yörünge','Kesinti','Mneme']))presets.add(new Option(s))
   presets.onchange=()=>{
-   const before=captureDraft()
    const styles=[
     {0:4,5:310,11:92,15:2,16:2,18:5,25:18,26:24,29:3,31:1,33:-3.5},
     {0:7,5:580,11:75,15:9,18:18,25:62,26:42,27:320,28:860,29:-5,30:85,31:2,33:-1,35:1,36:0,41:0},
@@ -335,7 +350,6 @@ function installMixer(){
    mix=Object.assign(defaults.slice(),styles[presets.selectedIndex-1])
    mix[87]=mix[35];restricted=0;phones=[]
    modify(true);render()
-   undoable(presets.value,()=>showDraft(before))
   }
   actions.append(listen,presets,mirror,roll);render();$('mixDialog').showModal()
  }
