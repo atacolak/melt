@@ -29,10 +29,8 @@ h3{font-size:13px;font-weight:600;color:var(--tone);margin-bottom:6px}
 .row,.space,header,.deck,.pill,.legend,#tools,.mixhead,.choices,.oscButtons,.oscModes,.ratioKeys,.vowels,#layerBar,.seedrow,.oscTop,.oscInfo,.oscStatus,.precision,.value,.pairnums,#refGroup,#edges,#hits{display:flex;align-items:center;gap:7px;min-width:0}
 .space,header,.oscInfo,.oscTop,.oscStatus{justify-content:space-between}
 header,.row,.space,.deck,.legend,.choices,.oscButtons,.vowels,#layerBar,.mixhead,.oscTop,.oscInfo,.oscStatus,#edges,#hits{flex-wrap:wrap}
-.brand{font-size:18px;font-weight:720;letter-spacing:2.5px}
-.mark{display:flex;align-items:center;gap:2px;height:24px}
-.mark i{height:9px;width:3px;border-radius:2px;background:var(--accent)}
-.mark i:nth-child(2){height:19px}.mark i:nth-child(3){height:13px}.mark i:nth-child(4){height:23px}
+.logo{flex-wrap:nowrap}
+.brand{font-size:19px;font-weight:720;letter-spacing:.5px}
 .transport,#editor,#sequence,dialog{border:1px solid var(--line);background:var(--paper);border-radius:10px;min-width:0}
 .primary{background:var(--accent);color:#28170b;font-weight:680;border-color:transparent}
 .primary:hover:enabled{background:#ffc59e}

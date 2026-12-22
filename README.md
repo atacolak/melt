@@ -1,14 +1,12 @@
-# MELT
+# <img src="web/melt.svg" width="48" alt="" align="center"> MELT
 
-**Design synthetic voices without training a model.** Pick a rhythm, blend a timbre and decide how much of the machine comes through. MELT runs English Kokoro locally.
+**Design synthetic voices without training a model.** Press play and unmute to hear Serona Flow and Pip.
 
-**Serona Flow · 2:53** &nbsp; Turn on sound to hear each layer.
+https://github.com/user-attachments/assets/5fcd7663-d488-431b-8c7a-23173b6970c4
 
-https://github.com/user-attachments/assets/2c0ce8f4-2fa1-4612-b575-b61e8263257f
+[Download the demo · 1:30](https://github.com/atacolak/melt/releases/download/v31.3/MELT-Serona-Pip.mp4) · [English captions](docs/MELT-Serona-Pip.en.srt) · [Türkçe](docs/MELT-Serona-Pip.tr.srt) · [Layer walkthrough · 2:53](DESIGN.md#listen-to-serona-flow)
 
-[Chapters](DESIGN.md#listen-to-serona-flow) · [Download MP4](https://github.com/atacolak/melt/releases/download/v31.3/MELT-Serona.mp4) · [English captions](docs/MELT-Serona.en.srt) · [Türkçe](docs/MELT-Serona.tr.srt)
-
-One sentence, seven layers. At **1:08** the pitch starts moving in steps. At **1:26** hear the same phrase at 75%, 100% and 91% machine mix. At **2:11** only the words *tiny pulse* slow down.
+MELT runs English Kokoro locally. Pick one voice for rhythm, blend others for tone, then shape individual words. At **0:30**, hear Serona glide between notes and snap to steps. At **1:00**, [Pip](AGENT-VOICES.md#pip--pocket-scout) moves a stutter from *ti* to *ny* in “tiny”.
 
 [Run locally](#run-locally) · [Design with an agent](#design-with-an-agent) · [Studio guide](GUIDE.md) · [Speech API](GUIDE.md#connect-an-agent) · [How it works](DESIGN.md) · [Releases](https://github.com/atacolak/melt/releases)
 

@@ -19,9 +19,13 @@ The 230 Hz ceiling limits the fundamental when enabled. It leaves higher harmoni
 
 ## Listen to Serona Flow
 
-[![Watch Serona Flow take shape in MELT](docs/serona.jpg)](README.md)
+**Serona Flow · 2:53** &nbsp; Turn on sound to hear the same sentence change one layer at a time.
 
-[Play the film with sound](README.md) or [download the MP4](https://github.com/atacolak/melt/releases/download/v31.3/MELT-Serona.mp4). It uses the bundled [Serona Flow](voices/serona-flow.json) and the fifth entry in [the English examples](examples/english.json). The reader can combine short entries. To get exactly the same line, paste this into **Edit**, press Enter and choose **Passage**.
+https://github.com/user-attachments/assets/2c0ce8f4-2fa1-4612-b575-b61e8263257f
+
+[Download MP4](https://github.com/atacolak/melt/releases/download/v31.3/MELT-Serona.mp4) · [English captions](docs/MELT-Serona.en.srt) · [Türkçe](docs/MELT-Serona.tr.srt) · [Serona Flow & Pip · 1:30](README.md)
+
+The walkthrough uses the bundled [Serona Flow](voices/serona-flow.json) and the fifth entry in [the English examples](examples/english.json). The reader can combine short entries. To get exactly the same line, paste this into **Edit**, press Enter and choose **Passage**.
 
 > Emergent planetary networks turn a tiny pulse into a conversation between distant machines.
 
